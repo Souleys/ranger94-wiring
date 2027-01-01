@@ -1,51 +1,39 @@
 # 1994 Ford Ranger 4.0L wiring
 
-Mobile-first installable PWA of the US 1994 Ranger 4.0L (EEC-IV) wiring map. Connector pins, wire colors, circuits, fuses, grounds, splices, specs, DTCs, and vacuum notes are copied from the verified source page. Nothing in those tables was invented.
+Mobile-first installable PWA for a US 1994 Ford Ranger 4.0L (EEC-IV). It shows the harness map, connector pinouts, circuits, fuses, grounds, specs, and a chat assistant that answers from the same verified data.
 
-## Build
+Wire colors, pins, circuits, locations, and specs are copied from the source wiring page and its cited references, including Operation CHARM. Nothing in those tables was invented. If a fact is not in the app data, the assistant says `not verified in this app's data`.
+
+## Local development
 
 ```bash
 npm install
+npm run dev
+```
+
+Production build:
+
+```bash
 npm run build
 ```
 
 Output directory: `dist`
 
-Local preview:
+## Environment variables
 
-```bash
-npm run dev
-```
+Copy `.env.example` for local use. On Vercel, set these in the project settings. Never commit a real Gemini key.
 
-## Chat assistant
+- `GOOGLE_GENERATIVE_AI_API_KEY` — Google AI Studio key for the chat route. If it is missing, chat shows `assistant not configured yet`.
+- `GEMINI_MODEL` — optional model override. Default: `gemini-3.5-flash`.
+- `VITE_SUPABASE_URL` — Supabase project URL. The public URL is also the built-in default.
+- `VITE_SUPABASE_PUBLISHABLE_KEY` — Supabase publishable key. The public key is also the built-in default. Do not use a service role key in this app.
 
-The chat uses Google Gemini directly through `@ai-sdk/google`. It does not use the Vercel AI Gateway.
+## Supabase auth
 
-Set these on the Vercel project (never commit a real key):
+Sign-in uses an email one-time code. In the Supabase Auth email templates for Confirm signup and Magic Link, include `{{ .Token }}` so the message contains the 6-digit code. A link-only template will not work with the code field in the installed app.
 
-- `GOOGLE_GENERATIVE_AI_API_KEY` — Google AI Studio key
-- `GEMINI_MODEL` — optional override. Default: `gemini-3.5-flash`
-
-If the key is missing, the chat shows `assistant not configured yet`. A free-tier quota response (HTTP 429) shows `daily free limit reached, try again later`.
-
-The assistant is instructed to answer wire colors, pins, circuits, locations, and specs only from this app's verified data, and to say `not verified in this app's data` when a fact is not in that data. Replies can include map links that highlight a connector or harness.
-
-Static pages work offline. Chat needs internet.
-
-## Meter readings
-
-Readings save on the phone first, then sync to Supabase when you are signed in and online. Sign-in uses an email code, not a magic link.
-
-The client reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The public project URL and publishable key are also the built-in defaults.
-
-## Skills
-
-Built-in assistant procedures live in `skills/`, one markdown file per skill. `npm run build` loads them into the app. The chat request selects matching skills and does not paste every skill body into every prompt.
-
-Signed-in users can add their own skills in the Skills screen. Those rows are stored in Supabase `assistant_skills`. A user skill with `overrides_builtin` replaces that built-in skill.
-
-Guided tests open from **How to test this**. Expected values come only from this app's verified data. If a value is not in that data, the step says `expected value not verified in this app's data` and labels any general principle as general guidance.
+Readings and user skills sync only after sign-in. Row Level Security keeps each signed-in user limited to their own rows.
 
 ## Deploy
 
-Vercel: import the repo. The Vite build writes `dist`, and `/api/chat` is the serverless route.
+Vercel framework preset: Vite. Build command: `npm run build`. Output directory: `dist`. `/api/chat` is a Node.js serverless function.
