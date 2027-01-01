@@ -31,6 +31,7 @@ Copy `.env.example` for local use. On Vercel, set these in the project settings.
 - `LOCAL_LLM_MODEL` — model name the local server expects, for example `qwen3.5:9b`.
 - `DEEPSEEK_API_KEY` — DeepSeek API key. Used after the PC model and before Gemini. The OpenAI-compatible base URL is `https://api.deepseek.com`.
 - `DEEPSEEK_MODEL` — optional DeepSeek model. Default: `deepseek-flash`.
+- `ALLOWED_USER_IDS` — comma-separated Supabase user ids that may use the assistant. If it is unset, chat denies every request.
 - `VITE_SUPABASE_URL` — Supabase project URL. The public URL is also the built-in default.
 - `VITE_SUPABASE_PUBLISHABLE_KEY` — Supabase publishable key. The public key is also the built-in default. Do not use a service role key in this app.
 
@@ -38,7 +39,7 @@ Provider order is PC model, then DeepSeek, then Gemini, then the lighter Gemini 
 
 ## Supabase auth
 
-Sign in inside the app with email and password. Creating an account sends the default confirmation email. Open that link in any browser, then return to the app and sign in with the password. A confirmation link does not have to open inside the installed app.
+Sign in inside the app with email and password. New sign-ups are closed. The assistant answers only for a signed-in user whose id is in `ALLOWED_USER_IDS`.
 
 If you already signed in with an email link in the browser, open Account and save a password. Use that password in the installed app.
 

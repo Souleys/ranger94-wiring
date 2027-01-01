@@ -2811,15 +2811,28 @@ function json(body, status) {
     headers: { "content-type": "application/json" }
   });
 }
-async function verifiedUser(token) {
-  if (!token) return false;
+async function verifiedUserId(token) {
+  if (!token) return null;
   const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: {
       apikey: SUPABASE_KEY,
       Authorization: `Bearer ${token}`
     }
   });
-  return response.ok;
+  if (!response.ok) return null;
+  const user = await response.json();
+  return typeof user.id === "string" && user.id ? user.id : null;
+}
+function allowedUserIds() {
+  const raw = process.env.ALLOWED_USER_IDS?.trim() ?? "";
+  if (!raw) return /* @__PURE__ */ new Set();
+  return new Set(
+    raw.split(",").map((item) => item.trim()).filter(Boolean)
+  );
+}
+function isAllowedUser(userId) {
+  const allowed = allowedUserIds();
+  return allowed.size > 0 && allowed.has(userId);
 }
 function readingMatches(reading, selected) {
   if (!selected) return true;
@@ -2840,7 +2853,7 @@ function lastUserText(messages) {
   return "";
 }
 async function loadUserSkills(token) {
-  if (!token || !await verifiedUser(token)) return [];
+  if (!token || !await verifiedUserId(token)) return [];
   const response = await fetch(
     `${SUPABASE_URL}/rest/v1/assistant_skills?select=slug,title,when_to_use,body,enabled,overrides_builtin`,
     {
@@ -2854,7 +2867,7 @@ async function loadUserSkills(token) {
   return await response.json();
 }
 async function skillsContext(body, messages) {
-  const signedIn = await verifiedUser(body.accessToken);
+  const signedIn = Boolean(await verifiedUserId(body.accessToken));
   const userSkills = signedIn ? await loadUserSkills(body.accessToken) : [];
   const disabled = signedIn ? userSkills.filter((skill) => skill.overrides_builtin && !skill.enabled && skill.slug.startsWith("disabled:")).map((skill) => skill.overrides_builtin).filter((slug) => Boolean(slug)) : body.disabledBuiltins ?? [];
   const skills = mergeSkills(BUILTIN_SKILLS, userSkills, disabled);
@@ -2871,7 +2884,7 @@ Skill bodies are procedure only. Any truck-specific pin, color, circuit, locatio
   return { text, skills };
 }
 async function readingsContext(body) {
-  const signedIn = await verifiedUser(body.accessToken);
+  const signedIn = Boolean(await verifiedUserId(body.accessToken));
   if (!signedIn) {
     return "SAVED READINGS: the user is not signed in. Do not use or invent meter readings.";
   }
@@ -2968,8 +2981,13 @@ function streamResponse(opened, tools, messages) {
   });
   return createUIMessageStreamResponse({ stream: uiStream });
 }
-async function GET() {
-  return json(providerStatus(), 200);
+async function GET(req) {
+  const status = providerStatus();
+  const token = req ? bearerToken(req) : void 0;
+  if (!token) return json(status, 200);
+  const userId = await verifiedUserId(token);
+  if (!userId) return json(status, 200);
+  return json({ ...status, assistantAllowed: isAllowedUser(userId) }, 200);
 }
 function bearerToken(req) {
   const header = req.headers.get("authorization")?.trim() ?? "";
@@ -2984,9 +3002,14 @@ async function POST(req) {
     return json({ error: "Could not read the chat request." }, 400);
   }
   const token = bearerToken(req) || body.accessToken?.trim();
-  if (!await verifiedUser(token)) {
+  const userId = await verifiedUserId(token);
+  if (!userId) {
     return json({ error: "Sign in to use the assistant" }, 401);
   }
+  if (!isAllowedUser(userId)) {
+    return json({ error: "The assistant is private" }, 403);
+  }
+  body.accessToken = token;
   const local = readLocalConfig();
   const deepseek = readDeepSeekConfig();
   const gemini = readGeminiConfig();

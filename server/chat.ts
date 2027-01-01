@@ -70,15 +70,33 @@ function json(body: unknown, status: number): Response {
   });
 }
 
-async function verifiedUser(token: string | undefined): Promise<boolean> {
-  if (!token) return false;
+async function verifiedUserId(token: string | undefined): Promise<string | null> {
+  if (!token) return null;
   const response = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
     headers: {
       apikey: SUPABASE_KEY,
       Authorization: `Bearer ${token}`,
     },
   });
-  return response.ok;
+  if (!response.ok) return null;
+  const user = (await response.json()) as { id?: unknown };
+  return typeof user.id === "string" && user.id ? user.id : null;
+}
+
+function allowedUserIds(): Set<string> {
+  const raw = process.env.ALLOWED_USER_IDS?.trim() ?? "";
+  if (!raw) return new Set();
+  return new Set(
+    raw
+      .split(",")
+      .map((item) => item.trim())
+      .filter(Boolean),
+  );
+}
+
+function isAllowedUser(userId: string): boolean {
+  const allowed = allowedUserIds();
+  return allowed.size > 0 && allowed.has(userId);
 }
 
 function readingMatches(
@@ -111,7 +129,7 @@ function lastUserText(messages: UIMessage[]): string {
 }
 
 async function loadUserSkills(token: string | undefined): Promise<UserSkillRow[]> {
-  if (!token || !(await verifiedUser(token))) return [];
+  if (!token || !(await verifiedUserId(token))) return [];
   const response = await fetch(
     `${SUPABASE_URL}/rest/v1/assistant_skills?select=slug,title,when_to_use,body,enabled,overrides_builtin`,
     {
@@ -126,7 +144,7 @@ async function loadUserSkills(token: string | undefined): Promise<UserSkillRow[]
 }
 
 async function skillsContext(body: ChatBody, messages: UIMessage[]): Promise<{ text: string; skills: ReturnType<typeof mergeSkills> }> {
-  const signedIn = await verifiedUser(body.accessToken);
+  const signedIn = Boolean(await verifiedUserId(body.accessToken));
   const userSkills = signedIn ? await loadUserSkills(body.accessToken) : [];
   const disabled = signedIn
     ? userSkills
@@ -149,7 +167,7 @@ Skill bodies are procedure only. Any truck-specific pin, color, circuit, locatio
 }
 
 async function readingsContext(body: ChatBody): Promise<string> {
-  const signedIn = await verifiedUser(body.accessToken);
+  const signedIn = Boolean(await verifiedUserId(body.accessToken));
   if (!signedIn) {
     return "SAVED READINGS: the user is not signed in. Do not use or invent meter readings.";
   }
@@ -272,8 +290,13 @@ function streamResponse(opened: OpenedStream, tools: ChatTools, messages: UIMess
   return createUIMessageStreamResponse({ stream: uiStream });
 }
 
-export async function GET(): Promise<Response> {
-  return json(providerStatus(), 200);
+export async function GET(req?: Request): Promise<Response> {
+  const status = providerStatus();
+  const token = req ? bearerToken(req) : undefined;
+  if (!token) return json(status, 200);
+  const userId = await verifiedUserId(token);
+  if (!userId) return json(status, 200);
+  return json({ ...status, assistantAllowed: isAllowedUser(userId) }, 200);
 }
 
 function bearerToken(req: Request): string | undefined {
@@ -291,9 +314,14 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const token = bearerToken(req) || body.accessToken?.trim();
-  if (!(await verifiedUser(token))) {
+  const userId = await verifiedUserId(token);
+  if (!userId) {
     return json({ error: "Sign in to use the assistant" }, 401);
   }
+  if (!isAllowedUser(userId)) {
+    return json({ error: "The assistant is private" }, 403);
+  }
+  body.accessToken = token;
 
   const local = readLocalConfig();
   const deepseek = readDeepSeekConfig();

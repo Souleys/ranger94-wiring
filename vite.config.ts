@@ -43,7 +43,7 @@ function apiChat(): Plugin {
               headers: req.headers as HeadersInit,
               body: req.method === "GET" || req.method === "HEAD" ? undefined : body,
             });
-            const response = req.method === "GET" ? await GET() : await POST(request);
+            const response = req.method === "GET" ? await GET(request) : await POST(request);
             res.statusCode = response.status;
             response.headers.forEach((value, key) => res.setHeader(key, value));
             if (!response.body) {

@@ -41,6 +41,7 @@ const TOKEN = /\[\[(node|harness):([a-z0-9-]+)\]\]/g;
 function friendlyError(message: string | undefined): string {
   const text = message ?? "";
   if (/sign in to use the assistant/i.test(text)) return "Sign in to use the assistant";
+  if (/assistant is private/i.test(text)) return "The assistant is private";
   if (/assistant not configured yet/i.test(text)) return "assistant not configured yet";
   if (/daily free limit reached/i.test(text) || /\b429\b/.test(text)) {
     return text.includes("PC model") ? text : "daily free limit reached, try again later";
@@ -177,6 +178,7 @@ export function ChatSheet({
 }: Props) {
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [configured, setConfigured] = useState<boolean | null>(null);
+  const [assistantAllowed, setAssistantAllowed] = useState<boolean | null>(null);
   const [input, setInput] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const speechOk = typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
@@ -245,18 +247,25 @@ export function ChatSheet({
   useEffect(() => {
     if (!open || !online) return;
     let cancelled = false;
-    fetch("/api/chat")
+    const token = context.accessToken;
+    fetch("/api/chat", token ? { headers: { Authorization: `Bearer ${token}` } } : undefined)
       .then(async (res) => {
-        const body = (await res.json()) as { configured?: boolean };
-        if (!cancelled) setConfigured(Boolean(body.configured));
+        const body = (await res.json()) as { configured?: boolean; assistantAllowed?: boolean };
+        if (!cancelled) {
+          setConfigured(Boolean(body.configured));
+          setAssistantAllowed(token ? body.assistantAllowed === true : null);
+        }
       })
       .catch(() => {
-        if (!cancelled) setConfigured(false);
+        if (!cancelled) {
+          setConfigured(false);
+          setAssistantAllowed(null);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [open, online]);
+  }, [open, online, context.accessToken]);
 
   useEffect(() => {
     scrollerRef.current?.scrollTo({ top: scrollerRef.current.scrollHeight });
@@ -264,7 +273,7 @@ export function ChatSheet({
 
   const busy = status === "submitted" || status === "streaming";
   const signedIn = Boolean(context.accessToken);
-  const blocked = !online || configured === false || !signedIn;
+  const blocked = !online || configured === false || !signedIn || assistantAllowed !== true;
 
   useEffect(() => {
     if (!open || !seed || configured !== true || blocked || busy) return;
@@ -331,7 +340,8 @@ export function ChatSheet({
             </button>
           </div>
         ) : null}
-        {messages.length === 0 && online && configured !== false && signedIn ? (
+        {online && signedIn && assistantAllowed === false ? <p className="banner">The assistant is private</p> : null}
+        {messages.length === 0 && online && configured !== false && signedIn && assistantAllowed === true ? (
           <p className="muted">
             Ask how to test a connector, pin, or symptom. You can also say “save 12.4 volts at EDIS pin 8”. Nothing is stored until you tap Save.
           </p>

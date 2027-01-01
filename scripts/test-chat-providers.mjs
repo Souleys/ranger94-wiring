@@ -180,6 +180,15 @@ try {
     }),
   );
   assert.equal(fake.status, 401);
+
+  const previousAllow = process.env.ALLOWED_USER_IDS;
+  delete process.env.ALLOWED_USER_IDS;
+  const closed = await GET();
+  const closedBody = await closed.json();
+  assert.equal(JSON.stringify(closedBody).includes("ALLOWED_USER_IDS"), false);
+  assert.equal("assistantAllowed" in closedBody, false);
+  if (previousAllow === undefined) delete process.env.ALLOWED_USER_IDS;
+  else process.env.ALLOWED_USER_IDS = previousAllow;
 } finally {
   server.close();
   for (const [key, value] of Object.entries(previous)) {
