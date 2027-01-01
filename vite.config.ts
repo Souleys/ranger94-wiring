@@ -1,6 +1,27 @@
+import { spawnSync } from "node:child_process";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+
+function skillFiles(): Plugin {
+  const rebuild = () => {
+    const result = spawnSync(process.execPath, ["scripts/build-skills.mjs"], { stdio: "inherit" });
+    if (result.status !== 0) throw new Error("Could not load skills");
+  };
+  return {
+    name: "skill-files",
+    buildStart() {
+      rebuild();
+    },
+    configureServer(server) {
+      rebuild();
+      server.watcher.add("skills");
+      server.watcher.on("change", (file) => {
+        if (file.includes("/skills/") && file.endsWith(".md")) rebuild();
+      });
+    },
+  };
+}
 
 function apiChat(): Plugin {
   return {
@@ -49,6 +70,7 @@ function apiChat(): Plugin {
 export default defineConfig({
   plugins: [
     react(),
+    skillFiles(),
     apiChat(),
     VitePWA({
       registerType: "autoUpdate",

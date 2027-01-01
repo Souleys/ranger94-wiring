@@ -16,6 +16,7 @@ export type ChatContext = {
     pin: string | null;
   };
   readings: MeterReading[];
+  disabledBuiltins: string[];
 };
 
 type Props = {
@@ -135,6 +136,7 @@ export function ChatSheet({
               accessToken: current.accessToken,
               selected: current.selected,
               readings: current.accessToken ? current.readings.slice(0, 20) : [],
+              disabledBuiltins: current.accessToken ? [] : current.disabledBuiltins,
             },
           };
         },

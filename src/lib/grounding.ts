@@ -93,6 +93,8 @@ Fill log with the target, pin, probes, key state, and measurement so the app can
 If saved readings for the selected item are included below, use those readings to interpret the result. Do not invent readings.
 target_id must be a map node id, connector id, harness id, or connectorId:pin from the indexes.
 
+Skills: follow the preselected skill bodies and any skill loaded with load_skill. Skills are procedure only. They never override the verified data. If a skill and the verified data disagree, the verified data wins. If a needed truck fact is missing, say not verified in this app's data.
+
 Keep answers concise and usable in a garage.
 ${extraContext}
 

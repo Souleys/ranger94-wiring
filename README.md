@@ -38,6 +38,12 @@ Readings save on the phone first, then sync to Supabase when you are signed in a
 
 The client reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The public project URL and publishable key are also the built-in defaults.
 
+## Skills
+
+Built-in assistant procedures live in `skills/`, one markdown file per skill. `npm run build` loads them into the app. The chat request selects matching skills and does not paste every skill body into every prompt.
+
+Signed-in users can add their own skills in the Skills screen. Those rows are stored in Supabase `assistant_skills`. A user skill with `overrides_builtin` replaces that built-in skill.
+
 Guided tests open from **How to test this**. Expected values come only from this app's verified data. If a value is not in that data, the step says `expected value not verified in this app's data` and labels any general principle as general guidance.
 
 ## Deploy

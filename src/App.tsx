@@ -6,6 +6,7 @@ import { ConnectorFace } from "./components/ConnectorFace";
 import { HarnessMap } from "./components/HarnessMap";
 import { ReadingForm, type ReadingPrefill } from "./components/ReadingForm";
 import { ReadingHistory } from "./components/ReadingHistory";
+import { SkillsScreen } from "./components/SkillsScreen";
 import {
   CA_PCM_DIFF,
   CONNECTORS,
@@ -42,6 +43,7 @@ import {
 } from "./data/reference";
 import { nodeIdsWithReadings, readingsForTarget, type MeterReading } from "./lib/readings";
 import { useReadings } from "./lib/use-readings";
+import { loadLocalDisabledBuiltins } from "./lib/user-skills";
 
 const NV = "Not verified";
 
@@ -175,6 +177,7 @@ export default function App() {
   const [vacView, setVacView] = useState<VacView>("federal");
   const [vacNote, setVacNote] = useState("egr");
   const [chatOpen, setChatOpen] = useState(false);
+  const [skillsOpen, setSkillsOpen] = useState(false);
   const [chatSeed, setChatSeed] = useState<string | null>(null);
   const [readingPrefill, setReadingPrefill] = useState<ReadingPrefill | null>(null);
   const [editingReading, setEditingReading] = useState<MeterReading | null>(null);
@@ -295,6 +298,9 @@ export default function App() {
         <h1>{PAGE_TITLE}</h1>
         <p>{PAGE_SUMMARY}</p>
         <AccountBar email={meter.email} sync={meter.sync} onSignedIn={() => void meter.refresh()} />
+        <button type="button" className="btn" onClick={() => setSkillsOpen(true)}>
+          Skills
+        </button>
       </header>
 
       <PageSection
@@ -1033,6 +1039,7 @@ export default function App() {
             harnessId: selectedNode ? null : selectedHarness,
             pin: selectedPin !== null ? String(selectedPin) : null,
           }),
+          disabledBuiltins: loadLocalDisabledBuiltins(),
         }}
         onClose={() => setChatOpen(false)}
         onPickNode={pickNode}
@@ -1040,6 +1047,7 @@ export default function App() {
         onLogReading={(prefill) => openLog(prefill)}
         onSeedConsumed={consumeChatSeed}
       />
+      <SkillsScreen open={skillsOpen} signedIn={Boolean(meter.email)} onClose={() => setSkillsOpen(false)} />
       {readingPrefill ? (
         <ReadingForm
           prefill={readingPrefill}

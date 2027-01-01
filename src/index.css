@@ -127,6 +127,11 @@ input {
   background: transparent;
 }
 
+button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .chip-row, .seg, .legend {
   display: flex;
   flex-wrap: wrap;
@@ -455,6 +460,37 @@ textarea {
 .spec-note { color: #86efac; margin: 0; }
 .swatch.reading { width: 8px; height: 8px; background: #fbbf24; border-radius: 999px; }
 .bubble.assistant { max-width: 100%; }
+
+.skills-body {
+  overflow: auto;
+  padding: 14px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.skill-editor, .skill-toggle {
+  display: grid;
+  gap: 10px;
+}
+
+.skill-editor textarea, .skill-editor input {
+  min-height: 52px;
+  font-size: 1.05rem;
+}
+
+.skill-view {
+  white-space: pre-wrap;
+  font: inherit;
+  margin: 8px 0;
+}
+
+.skill-toggle {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+}
+
+.top .btn { margin-top: 10px; }
 
 @media (min-width: 640px) {
   .node-grid { grid-template-columns: 1fr 1fr; }

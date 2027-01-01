@@ -11,5 +11,13 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["api", "src/lib/grounding.ts", "src/lib/test-steps.ts", "src/lib/reading-types.ts", "src/data"]
+  "include": [
+    "api",
+    "src/lib/grounding.ts",
+    "src/lib/test-steps.ts",
+    "src/lib/reading-types.ts",
+    "src/lib/skill-select.ts",
+    "src/lib/builtin-skills.generated.ts",
+    "src/data"
+  ]
 }

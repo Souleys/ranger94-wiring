@@ -7,7 +7,10 @@ import {
   tool,
   type UIMessage,
 } from "ai";
+import { z } from "zod";
+import { BUILTIN_SKILLS } from "../src/lib/builtin-skills.generated";
 import { buildSystemPrompt, DEFAULT_GEMINI_MODEL } from "../src/lib/grounding";
+import { mergeSkills, selectSkills, skillBodies, skillIndex, type UserSkillRow } from "../src/lib/skill-select";
 import { testPlanSchema } from "../src/lib/test-steps";
 
 export const maxDuration = 60;
@@ -39,6 +42,7 @@ type ChatBody = {
   accessToken?: string;
   selected?: { nodeId?: string | null; connectorId?: string | null; harnessId?: string | null; pin?: string | null };
   readings?: ChatReading[];
+  disabledBuiltins?: string[];
 };
 
 function json(body: unknown, status: number): Response {
@@ -80,6 +84,56 @@ function readingMatches(
     return true;
   }
   return false;
+}
+
+function lastUserText(messages: UIMessage[]): string {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index];
+    if (message.role !== "user") continue;
+    return message.parts
+      .filter((part) => part.type === "text")
+      .map((part) => part.text)
+      .join(" ");
+  }
+  return "";
+}
+
+async function loadUserSkills(token: string | undefined): Promise<UserSkillRow[]> {
+  if (!token || !(await verifiedUser(token))) return [];
+  const response = await fetch(
+    `${SUPABASE_URL}/rest/v1/assistant_skills?select=slug,title,when_to_use,body,enabled,overrides_builtin`,
+    {
+      headers: {
+        apikey: SUPABASE_KEY,
+        Authorization: `Bearer ${token}`,
+      },
+    },
+  );
+  if (!response.ok) return [];
+  return (await response.json()) as UserSkillRow[];
+}
+
+async function skillsContext(body: ChatBody, messages: UIMessage[]): Promise<{ text: string; skills: ReturnType<typeof mergeSkills> }> {
+  const signedIn = await verifiedUser(body.accessToken);
+  const userSkills = signedIn ? await loadUserSkills(body.accessToken) : [];
+  const disabled = signedIn
+    ? userSkills
+        .filter((skill) => skill.overrides_builtin && !skill.enabled && skill.slug.startsWith("disabled:"))
+        .map((skill) => skill.overrides_builtin)
+        .filter((slug): slug is string => Boolean(slug))
+    : (body.disabledBuiltins ?? []);
+  const skills = mergeSkills(BUILTIN_SKILLS, userSkills, disabled);
+  const selected = body.selected;
+  const selectedText = [selected?.nodeId, selected?.connectorId, selected?.harnessId, selected?.pin].filter(Boolean).join(" ");
+  const picked = selectSkills(skills, lastUserText(messages), selectedText);
+  const text = `SKILL INDEX (slug | title | when to use). Load a skill with the load_skill tool when its when_to_use line matches and its body is not already below:
+${skillIndex(skills)}
+
+PRESELECTED SKILL BODIES:
+${skillBodies(picked)}
+
+Skill bodies are procedure only. Any truck-specific pin, color, circuit, location, or spec must still come from the verified data. If a skill asks for a value that is not in that data, say not verified in this app's data.`;
+  return { text, skills };
 }
 
 async function readingsContext(body: ChatBody): Promise<string> {
@@ -143,14 +197,24 @@ export async function POST(req: Request): Promise<Response> {
   const google = createGoogle({ apiKey });
   const modelId = (process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL) as Parameters<typeof google>[0];
   const extra = await readingsContext(body);
+  const skillState = await skillsContext(body, messages);
 
   try {
     const result = streamText({
       model: google(modelId),
-      instructions: buildSystemPrompt(extra),
+      instructions: buildSystemPrompt(`${extra}\n\n${skillState.text}`),
       messages: await convertToModelMessages(messages),
-      stopWhen: stepCountIs(4),
+      stopWhen: stepCountIs(6),
       tools: {
+        load_skill: tool({
+          description: "Load the full procedure for one skill from the skill index when the preselected skills are not enough.",
+          inputSchema: z.object({ slug: z.string() }),
+          execute: async ({ slug }) => {
+            const skill = skillState.skills.find((item) => item.slug === slug);
+            if (!skill) return { error: "That skill is not enabled." };
+            return { slug: skill.slug, title: skill.title, body: skill.body };
+          },
+        }),
         present_test_steps: tool({
           description:
             "Show guided meter test steps as cards. Use this for any how-to-test request or symptom diagnosis that needs measurements.",
