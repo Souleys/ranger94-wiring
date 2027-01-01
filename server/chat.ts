@@ -316,7 +316,16 @@ export async function POST(req: Request): Promise<Response> {
       description:
         "Propose a meter reading for the user to review. Use this only when the user asks to save or log a reading and both the value and the test point are unambiguous. Do not save it. If the value or point is unclear, do not call this tool; ask one short question instead.",
       inputSchema: proposedReadingSchema,
-      execute: async (proposal) => normalizeProposal(proposal),
+      execute: async (proposal) => {
+        const said = lastUserText(messages);
+        const keyMentioned = /\b(key off|key on|accessory|crank|engine running|battery disconnected|koeo|koer)\b/i.test(said);
+        const probeMentioned = /\b(ground|battery|probe|to pin)\b/i.test(said);
+        return normalizeProposal({
+          ...proposal,
+          key_state: keyMentioned ? proposal.key_state : "unknown",
+          probe_to: probeMentioned ? proposal.probe_to : null,
+        });
+      },
     }),
   };
 
