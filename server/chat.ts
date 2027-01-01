@@ -320,10 +320,16 @@ export async function POST(req: Request): Promise<Response> {
         const said = lastUserText(messages);
         const keyMentioned = /\b(key off|key on|accessory|crank|engine running|battery disconnected|koeo|koer)\b/i.test(said);
         const probeMentioned = /\b(ground|battery|probe|to pin)\b/i.test(said);
+        const note = proposal.note ?? "";
+        const noteAddsCondition =
+          (!keyMentioned && /\b(key on|key off|engine running|crank)/i.test(note)) ||
+          (!probeMentioned && /\b(battery|ground|disconnected)\b/i.test(note));
         return normalizeProposal({
           ...proposal,
           key_state: keyMentioned ? proposal.key_state : "unknown",
+          probe_from: probeMentioned ? proposal.probe_from : null,
           probe_to: probeMentioned ? proposal.probe_to : null,
+          note: noteAddsCondition ? null : proposal.note,
         });
       },
     }),

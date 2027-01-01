@@ -108,9 +108,11 @@ function renderAssistantText(
 function ReadingFallback({
   messages,
   onLogReading,
+  onSaveReading,
 }: {
   messages: UIMessage[];
   onLogReading: (prefill: ReadingPrefill) => void;
+  onSaveReading: (draft: ReadingDraft) => Promise<MeterReading | void>;
 }) {
   const lastUser = [...messages].reverse().find((message) => message.role === "user");
   const lastAssistant = [...messages].reverse().find((message) => message.role === "assistant");
@@ -127,10 +129,11 @@ function ReadingFallback({
     <div className="banner">
       <p>The assistant did not open a reading card. Nothing was saved.</p>
       {parsed.ok ? (
-        <button
-          type="button"
-          className="btn"
-          onClick={() =>
+        <ProposedReadingCard
+          toolCallId={`fallback-${lastUser.id}`}
+          proposal={parsed.reading}
+          onSave={onSaveReading}
+          onOpenForm={() =>
             onLogReading({
               target_type: parsed.reading.target_type,
               target_id: parsed.reading.target_id,
@@ -143,9 +146,7 @@ function ReadingFallback({
               probe_to: parsed.reading.probe_to,
             })
           }
-        >
-          Open reading form
-        </button>
+        />
       ) : (
         <p>{parsed.question}</p>
       )}
@@ -371,7 +372,9 @@ export function ChatSheet({
         ))}
         {busy ? <p className="muted">Looking up verified data…</p> : null}
         {error ? <p className="banner">{friendlyError(error.message)}</p> : null}
-        {!busy && messages.length > 0 ? <ReadingFallback messages={messages} onLogReading={onLogReading} /> : null}
+        {!busy && messages.length > 0 ? (
+          <ReadingFallback messages={messages} onLogReading={onLogReading} onSaveReading={onSaveReading} />
+        ) : null}
       </div>
 
       <form
