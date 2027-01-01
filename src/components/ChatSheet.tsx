@@ -32,6 +32,7 @@ type Props = {
   onPickHarness: (id: string) => void;
   onLogReading: (prefill: ReadingPrefill) => void;
   onSaveReading: (draft: ReadingDraft) => Promise<MeterReading | void>;
+  onSignIn: () => void;
   onSeedConsumed: () => void;
 };
 
@@ -39,6 +40,7 @@ const TOKEN = /\[\[(node|harness):([a-z0-9-]+)\]\]/g;
 
 function friendlyError(message: string | undefined): string {
   const text = message ?? "";
+  if (/sign in to use the assistant/i.test(text)) return "Sign in to use the assistant";
   if (/assistant not configured yet/i.test(text)) return "assistant not configured yet";
   if (/daily free limit reached/i.test(text) || /\b429\b/.test(text)) {
     return text.includes("PC model") ? text : "daily free limit reached, try again later";
@@ -170,6 +172,7 @@ export function ChatSheet({
   onPickHarness,
   onLogReading,
   onSaveReading,
+  onSignIn,
   onSeedConsumed,
 }: Props) {
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
@@ -205,7 +208,10 @@ export function ChatSheet({
           };
         },
         fetch: async (input, init) => {
-          const response = await fetch(input, init);
+          const headers = new Headers(init?.headers);
+          const token = contextRef.current.accessToken;
+          if (token) headers.set("Authorization", `Bearer ${token}`);
+          const response = await fetch(input, { ...init, headers });
           if (!response.ok) {
             const body = (await response.clone().json().catch(() => null)) as { error?: string } | null;
             throw new Error(body?.error || `Request failed (${response.status})`);
@@ -257,7 +263,8 @@ export function ChatSheet({
   }, [messages, status]);
 
   const busy = status === "submitted" || status === "streaming";
-  const blocked = !online || configured === false;
+  const signedIn = Boolean(context.accessToken);
+  const blocked = !online || configured === false || !signedIn;
 
   useEffect(() => {
     if (!open || !seed || configured !== true || blocked || busy) return;
@@ -316,7 +323,15 @@ export function ChatSheet({
       <div className="chat-log" ref={scrollerRef}>
         {!online ? <p className="banner">Chat needs internet. The wiring pages still work offline.</p> : null}
         {online && configured === false ? <p className="banner">assistant not configured yet</p> : null}
-        {messages.length === 0 && online && configured !== false ? (
+        {online && !signedIn ? (
+          <div className="banner">
+            <p>Sign in to use the assistant</p>
+            <button type="button" className="btn" onClick={onSignIn}>
+              Sign in
+            </button>
+          </div>
+        ) : null}
+        {messages.length === 0 && online && configured !== false && signedIn ? (
           <p className="muted">
             Ask how to test a connector, pin, or symptom. You can also say “save 12.4 volts at EDIS pin 8”. Nothing is stored until you tap Save.
           </p>

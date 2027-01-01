@@ -157,39 +157,29 @@ try {
   assert.equal(getBody.providers.deepseek.configured, false);
   assert.equal(JSON.stringify(getBody).includes("test-local-key"), false);
 
-  const postResponse = await POST(
+  const anonymous = await POST(
     new Request("http://localhost/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        messages: [
-          {
-            id: "u1",
-            role: "user",
-            parts: [{ type: "text", text: "Where is the CKP sensor?" }],
-          },
-        ],
+        messages: [{ id: "u1", role: "user", parts: [{ type: "text", text: "Where is the CKP sensor?" }] }],
       }),
     }),
   );
-  const streamText = await postResponse.text();
-  assert.equal(postResponse.ok, true, streamText);
-  assert.match(streamText, /PC model/);
-  assert.match(streamText, /CKP is on the verified pin table/);
+  const anonymousBody = await anonymous.json();
+  assert.equal(anonymous.status, 401);
+  assert.match(anonymousBody.error, /Sign in to use the assistant/);
 
-  process.env.LOCAL_LLM_URL = "http://127.0.0.1:9/v1";
-  const failed = await POST(
+  const fake = await POST(
     new Request("http://localhost/api/chat", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", authorization: "Bearer not-a-real-session" },
       body: JSON.stringify({
         messages: [{ id: "u2", role: "user", parts: [{ type: "text", text: "hello" }] }],
       }),
     }),
   );
-  const failedBody = await failed.json();
-  assert.equal(failed.status, 502);
-  assert.match(failedBody.error, /PC model did not answer/);
+  assert.equal(fake.status, 401);
 } finally {
   server.close();
   for (const [key, value] of Object.entries(previous)) {

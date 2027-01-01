@@ -186,6 +186,7 @@ export default function App() {
   const [vacView, setVacView] = useState<VacView>("federal");
   const [vacNote, setVacNote] = useState("egr");
   const [chatOpen, setChatOpen] = useState(false);
+  const [signInRequest, setSignInRequest] = useState(0);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "night">(() => loadTheme());
@@ -293,7 +294,12 @@ export default function App() {
       <header className="top">
         <h1>{PAGE_TITLE}</h1>
         <p>{PAGE_SUMMARY}</p>
-        <AccountBar email={meter.email} sync={meter.sync} onSignedIn={() => void meter.refresh()} />
+        <AccountBar
+          email={meter.email}
+          sync={meter.sync}
+          openRequest={signInRequest}
+          onSignedIn={() => void meter.refresh()}
+        />
         {meter.authError ? <p className="banner">{meter.authError}</p> : null}
         <div className="chip-row">
           <button type="button" className="btn" onClick={() => setSkillsOpen(true)}>
@@ -1071,6 +1077,10 @@ export default function App() {
         onPickHarness={pickHarness}
         onLogReading={(prefill) => openLog(prefill)}
         onSaveReading={(draft) => meter.save(draft)}
+        onSignIn={() => {
+          setChatOpen(false);
+          setSignInRequest((value) => value + 1);
+        }}
         onSeedConsumed={consumeChatSeed}
       />
       <SkillsScreen open={skillsOpen} signedIn={Boolean(meter.email)} onClose={() => setSkillsOpen(false)} />

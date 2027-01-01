@@ -276,19 +276,30 @@ export async function GET(): Promise<Response> {
   return json(providerStatus(), 200);
 }
 
-export async function POST(req: Request): Promise<Response> {
-  const local = readLocalConfig();
-  const deepseek = readDeepSeekConfig();
-  const gemini = readGeminiConfig();
-  if (!local && !deepseek && !gemini) {
-    return json({ error: MISSING_KEY_MESSAGE }, 503);
-  }
+function bearerToken(req: Request): string | undefined {
+  const header = req.headers.get("authorization")?.trim() ?? "";
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  return match?.[1]?.trim() || undefined;
+}
 
+export async function POST(req: Request): Promise<Response> {
   let body: ChatBody;
   try {
     body = (await req.json()) as ChatBody;
   } catch {
     return json({ error: "Could not read the chat request." }, 400);
+  }
+
+  const token = bearerToken(req) || body.accessToken?.trim();
+  if (!(await verifiedUser(token))) {
+    return json({ error: "Sign in to use the assistant" }, 401);
+  }
+
+  const local = readLocalConfig();
+  const deepseek = readDeepSeekConfig();
+  const gemini = readGeminiConfig();
+  if (!local && !deepseek && !gemini) {
+    return json({ error: MISSING_KEY_MESSAGE }, 503);
   }
 
   const messages = body.messages ?? [];

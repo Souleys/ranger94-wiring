@@ -7,10 +7,16 @@ type Props = {
   email: string | null;
   sync: SyncStatus;
   onSignedIn: () => void;
+  openRequest?: number;
 };
 
-export function AccountBar({ email, sync, onSignedIn }: Props) {
+export function AccountBar({ email, sync, onSignedIn, openRequest = 0 }: Props) {
   const [open, setOpen] = useState(false);
+  const [seenRequest, setSeenRequest] = useState(openRequest);
+  if (openRequest !== seenRequest) {
+    setSeenRequest(openRequest);
+    setOpen(true);
+  }
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
