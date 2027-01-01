@@ -189,13 +189,23 @@ export default function App() {
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
+    const rank = (n: (typeof MAP_NODES)[number]) => {
+      const short = n.short.toLowerCase();
+      const name = n.name.toLowerCase();
+      if (short === q || name === q) return 0;
+      if (short.startsWith(q) || name.startsWith(q)) return 1;
+      if (short.includes(q) || name.includes(q)) return 2;
+      return 3;
+    };
     return MAP_NODES.filter(
       (n) =>
         n.name.toLowerCase().includes(q) ||
         n.short.toLowerCase().includes(q) ||
         n.location.toLowerCase().includes(q) ||
         n.does.toLowerCase().includes(q),
-    ).slice(0, 8);
+    )
+      .sort((a, b) => rank(a) - rank(b))
+      .slice(0, 8);
   }, [searchQuery]);
   const pcmShownPins = useMemo(
     () => PCM_PINS.filter((p) => (pcmPinFilter === "used" ? !p.function.startsWith("Not used") : true)),
