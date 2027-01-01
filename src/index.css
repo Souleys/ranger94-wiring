@@ -369,6 +369,14 @@ html[data-theme="night"] {
 
 .bubble.user { justify-self: end; background: #0c4a6e; }
 .bubble-text { white-space: pre-wrap; }
+.byok-panel {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.byok-panel a { color: var(--accent); }
 .model-label {
   color: var(--muted);
   font-size: 0.75rem;

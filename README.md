@@ -31,7 +31,7 @@ Copy `.env.example` for local use. On Vercel, set these in the project settings.
 - `LOCAL_LLM_MODEL` — model name the local server expects, for example `qwen3.5:9b`.
 - `DEEPSEEK_API_KEY` — DeepSeek API key. Used after the PC model and before Gemini. The OpenAI-compatible base URL is `https://api.deepseek.com`.
 - `DEEPSEEK_MODEL` — optional DeepSeek model. Default: `deepseek-flash`.
-- `ALLOWED_USER_IDS` — comma-separated Supabase user ids that may use the assistant. If it is unset, chat denies every request.
+- `ALLOWED_USER_IDS` — comma-separated Supabase user ids that may use the owner's assistant providers. If it is unset, those owner providers are not used. Anyone else can paste their own Gemini or DeepSeek key in chat. That key stays in the browser and is sent only for that request.
 - `VITE_SUPABASE_URL` — Supabase project URL. The public URL is also the built-in default.
 - `VITE_SUPABASE_PUBLISHABLE_KEY` — Supabase publishable key. The public key is also the built-in default. Do not use a service role key in this app.
 

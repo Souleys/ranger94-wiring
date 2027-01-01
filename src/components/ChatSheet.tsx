@@ -49,6 +49,17 @@ function friendlyError(message: string | undefined): string {
   return text || "The assistant could not answer. Try again.";
 }
 
+function loadByok(): { provider: "gemini" | "deepseek"; key: string } {
+  try {
+    const raw = localStorage.getItem("ranger-byok");
+    const parsed = raw ? (JSON.parse(raw) as { provider?: string; key?: string }) : null;
+    const provider = parsed?.provider === "deepseek" ? "deepseek" : "gemini";
+    return { provider, key: parsed?.key?.trim() ?? "" };
+  } catch {
+    return { provider: "gemini", key: "" };
+  }
+}
+
 function modelLabel(message: UIMessage): string | null {
   if (message.role !== "assistant") return null;
   const metadata = message.metadata;
@@ -179,6 +190,13 @@ export function ChatSheet({
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [assistantAllowed, setAssistantAllowed] = useState<boolean | null>(null);
+  const [byokProvider, setByokProvider] = useState<"gemini" | "deepseek">(() => loadByok().provider);
+  const [byokKey, setByokKey] = useState(() => loadByok().key);
+  const [byokDraft, setByokDraft] = useState("");
+  const byokRef = useRef({ provider: byokProvider, key: byokKey });
+  useEffect(() => {
+    byokRef.current = { provider: byokProvider, key: byokKey };
+  }, [byokProvider, byokKey]);
   const [input, setInput] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const speechOk = typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
@@ -213,6 +231,11 @@ export function ChatSheet({
           const headers = new Headers(init?.headers);
           const token = contextRef.current.accessToken;
           if (token) headers.set("Authorization", `Bearer ${token}`);
+          const byok = byokRef.current;
+          if (byok.key) {
+            headers.set("x-byok-provider", byok.provider);
+            headers.set("x-byok-key", byok.key);
+          }
           const response = await fetch(input, { ...init, headers });
           if (!response.ok) {
             const body = (await response.clone().json().catch(() => null)) as { error?: string } | null;
@@ -273,7 +296,9 @@ export function ChatSheet({
 
   const busy = status === "submitted" || status === "streaming";
   const signedIn = Boolean(context.accessToken);
-  const blocked = !online || configured === false || !signedIn || assistantAllowed !== true;
+  const ownerReady = signedIn && assistantAllowed === true;
+  const byokReady = byokKey.length >= 8;
+  const blocked = !online || (!ownerReady && !byokReady) || (ownerReady && configured === false);
 
   useEffect(() => {
     if (!open || !seed || configured !== true || blocked || busy) return;
@@ -332,7 +357,7 @@ export function ChatSheet({
       <div className="chat-log" ref={scrollerRef}>
         {!online ? <p className="banner">Chat needs internet. The wiring pages still work offline.</p> : null}
         {online && configured === false ? <p className="banner">assistant not configured yet</p> : null}
-        {online && !signedIn ? (
+        {online && !signedIn && !byokReady ? (
           <div className="banner">
             <p>Sign in to use the assistant</p>
             <button type="button" className="btn" onClick={onSignIn}>
@@ -340,8 +365,63 @@ export function ChatSheet({
             </button>
           </div>
         ) : null}
-        {online && signedIn && assistantAllowed === false ? <p className="banner">The assistant is private</p> : null}
-        {messages.length === 0 && online && configured !== false && signedIn && assistantAllowed === true ? (
+        {online && signedIn && assistantAllowed === false && !byokReady ? <p className="banner">The assistant is private</p> : null}
+        {!ownerReady ? (
+          <div className="byok-panel">
+            <strong>Use your own API key</strong>
+            <p className="muted">
+              The key stays in this browser. Gemini keys come from{" "}
+              <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>
+              {" "}and have a free tier. DeepSeek keys come from the{" "}
+              <a href="https://platform.deepseek.com/api_keys" target="_blank" rel="noreferrer">DeepSeek platform</a>.
+            </p>
+            <label className="field">
+              <span>Provider</span>
+              <select value={byokProvider} onChange={(event) => setByokProvider(event.target.value as "gemini" | "deepseek")}>
+                <option value="gemini">Gemini (gemini-3.5-flash)</option>
+                <option value="deepseek">DeepSeek (deepseek-flash)</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>API key</span>
+              <input
+                type="password"
+                autoComplete="off"
+                value={byokDraft}
+                onChange={(event) => setByokDraft(event.target.value)}
+                placeholder={byokKey ? "Key saved in this browser" : "Paste your API key"}
+              />
+            </label>
+            <div className="chip-row">
+              <button
+                type="button"
+                className="btn"
+                disabled={byokDraft.trim().length < 8}
+                onClick={() => {
+                  const key = byokDraft.trim();
+                  localStorage.setItem("ranger-byok", JSON.stringify({ provider: byokProvider, key }));
+                  setByokKey(key);
+                  setByokDraft("");
+                }}
+              >
+                Save key
+              </button>
+              <button
+                type="button"
+                className="btn quiet"
+                disabled={!byokKey}
+                onClick={() => {
+                  localStorage.removeItem("ranger-byok");
+                  setByokKey("");
+                  setByokDraft("");
+                }}
+              >
+                Remove key
+              </button>
+            </div>
+          </div>
+        ) : null}
+        {messages.length === 0 && online && (ownerReady || byokReady) ? (
           <p className="muted">
             Ask how to test a connector, pin, or symptom. You can also say “save 12.4 volts at EDIS pin 8”. Nothing is stored until you tap Save.
           </p>

@@ -157,6 +157,26 @@ try {
   assert.equal(getBody.providers.deepseek.configured, false);
   assert.equal(JSON.stringify(getBody).includes("test-local-key"), false);
 
+  const bogusKey = "bogus-byok-key-not-real";
+  const byok = await POST(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-byok-provider": "gemini",
+        "x-byok-key": bogusKey,
+      },
+      body: JSON.stringify({
+        messages: [{ id: "byok", role: "user", parts: [{ type: "text", text: "hello" }] }],
+      }),
+    }),
+  );
+  const byokBody = await byok.text();
+  assert.equal(byok.status, 502);
+  assert.equal(byokBody.includes(bogusKey), false);
+  assert.match(byokBody, /API key was rejected|could not answer with that key|quota|busy/);
+  assert.equal(byokBody.includes("PC model"), false);
+
   const anonymous = await POST(
     new Request("http://localhost/api/chat", {
       method: "POST",

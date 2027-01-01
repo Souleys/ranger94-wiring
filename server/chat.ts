@@ -299,43 +299,40 @@ export async function GET(req?: Request): Promise<Response> {
   return json({ ...status, assistantAllowed: isAllowedUser(userId) }, 200);
 }
 
-function bearerToken(req: Request): string | undefined {
-  const header = req.headers.get("authorization")?.trim() ?? "";
-  const match = header.match(/^Bearer\s+(.+)$/i);
-  return match?.[1]?.trim() || undefined;
+type ByokRequest = { provider: "gemini" | "deepseek"; key: string };
+
+function readByok(req: Request): ByokRequest | null {
+  const provider = req.headers.get("x-byok-provider")?.trim().toLowerCase();
+  const key = req.headers.get("x-byok-key")?.trim() ?? "";
+  if ((provider !== "gemini" && provider !== "deepseek") || key.length < 8 || key.length > 300) return null;
+  return { provider, key };
 }
 
-export async function POST(req: Request): Promise<Response> {
-  let body: ChatBody;
-  try {
-    body = (await req.json()) as ChatBody;
-  } catch {
-    return json({ error: "Could not read the chat request." }, 400);
-  }
+function scrubSecret(text: string, secret: string): string {
+  if (!secret) return text;
+  return text.split(secret).join("[removed]");
+}
 
-  const token = bearerToken(req) || body.accessToken?.trim();
-  const userId = await verifiedUserId(token);
-  if (!userId) {
-    return json({ error: "Sign in to use the assistant" }, 401);
+function byokFailure(error: unknown, key: string): string {
+  const raw = error instanceof Error ? `${error.name} ${error.message}` : String(error);
+  const text = scrubSecret(raw, key);
+  if (/\b401\b|\b403\b|invalid.*key|api key not valid|authentication/i.test(text)) {
+    return "That API key was rejected.";
   }
-  if (!isAllowedUser(userId)) {
-    return json({ error: "The assistant is private" }, 403);
+  if (/\b429\b|quota|RESOURCE_EXHAUSTED|rate limit/i.test(text)) {
+    return "That API key hit its quota or rate limit. Try again later.";
   }
-  body.accessToken = token;
+  if (/\b503\b|high demand|unavailable|overloaded/i.test(text)) {
+    return "That provider is busy. Try again later.";
+  }
+  return "The assistant could not answer with that key.";
+}
 
-  const local = readLocalConfig();
-  const deepseek = readDeepSeekConfig();
-  const gemini = readGeminiConfig();
-  if (!local && !deepseek && !gemini) {
-    return json({ error: MISSING_KEY_MESSAGE }, 503);
-  }
-
-  const messages = body.messages ?? [];
-  const extra = await readingsContext(body);
-  const skillState = await skillsContext(body, messages);
-  const modelMessages = await convertToModelMessages(messages);
-  const instructions = buildSystemPrompt(`${extra}\n\n${skillState.text}`);
-  const tools: ChatTools = {
+function chatTools(
+  skillState: { skills: ReturnType<typeof mergeSkills> },
+  messages: UIMessage[],
+): ChatTools {
+  return {
     load_skill: tool({
       description: "Load the full procedure for one skill from the skill index when the preselected skills are not enough.",
       inputSchema: z.object({ slug: z.string() }),
@@ -373,6 +370,95 @@ export async function POST(req: Request): Promise<Response> {
       },
     }),
   };
+}
+
+async function answerWithUserKey(body: ChatBody, byok: ByokRequest): Promise<Response> {
+  const messages = body.messages ?? [];
+  const extra = await readingsContext(body);
+  const skillState = await skillsContext(body, messages);
+  const modelMessages = await convertToModelMessages(messages);
+  const instructions = buildSystemPrompt(`${extra}\n\n${skillState.text}`);
+  const tools = chatTools(skillState, messages);
+
+  try {
+    if (byok.provider === "deepseek") {
+      const provider = createOpenAICompatible({
+        name: "deepseek-byok",
+        baseURL: DEEPSEEK_BASE_URL,
+        apiKey: byok.key,
+        transformRequestBody: (requestBody) => ({ ...requestBody, thinking: { type: "disabled" } }),
+      });
+      const opened = await openModelStream({
+        model: provider.chatModel("deepseek-flash"),
+        label: "DeepSeek",
+        instructions,
+        messages: modelMessages,
+        tools,
+        maxRetries: 0,
+      });
+      if (opened.ok) return streamResponse(opened.opened, tools, messages);
+      return json({ error: byokFailure(opened.error, byok.key) }, 502);
+    }
+
+    const google = createGoogle({ apiKey: byok.key });
+    const opened = await openModelStream({
+      model: google("gemini-3.5-flash"),
+      label: "Gemini",
+      instructions,
+      messages: modelMessages,
+      tools,
+      maxRetries: 0,
+    });
+    if (opened.ok) return streamResponse(opened.opened, tools, messages);
+    return json({ error: byokFailure(opened.error, byok.key) }, 502);
+  } catch (error) {
+    return json({ error: byokFailure(error, byok.key) }, 502);
+  }
+}
+
+function bearerToken(req: Request): string | undefined {
+  const header = req.headers.get("authorization")?.trim() ?? "";
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  return match?.[1]?.trim() || undefined;
+}
+
+export async function POST(req: Request): Promise<Response> {
+  let body: ChatBody;
+  try {
+    body = (await req.json()) as ChatBody;
+  } catch {
+    return json({ error: "Could not read the chat request." }, 400);
+  }
+
+  const token = bearerToken(req) || body.accessToken?.trim();
+  const userId = token ? await verifiedUserId(token) : null;
+  if (token && !userId) {
+    return json({ error: "Sign in to use the assistant" }, 401);
+  }
+  const owner = Boolean(userId && isAllowedUser(userId));
+  const byok = readByok(req);
+  if (!owner) {
+    if (!byok) {
+      return json({ error: userId ? "The assistant is private" : "Sign in to use the assistant" }, userId ? 403 : 401);
+    }
+    body.accessToken = userId ? token : undefined;
+    return answerWithUserKey(body, byok);
+  }
+  body.accessToken = token;
+
+  const local = readLocalConfig();
+  const deepseek = readDeepSeekConfig();
+  const gemini = readGeminiConfig();
+  if (!local && !deepseek && !gemini) {
+    return json({ error: MISSING_KEY_MESSAGE }, 503);
+  }
+
+  const messages = body.messages ?? [];
+  const extra = await readingsContext(body);
+  const skillState = await skillsContext(body, messages);
+  const modelMessages = await convertToModelMessages(messages);
+  const instructions = buildSystemPrompt(`${extra}\n\n${skillState.text}`);
+  const tools = chatTools(skillState, messages);
 
   const tried = { local: false, deepseek: false, gemini: false };
   let lastError: unknown = new Error("No model answered.");
