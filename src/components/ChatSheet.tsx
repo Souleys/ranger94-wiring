@@ -48,7 +48,7 @@ function modelLabel(message: UIMessage): string | null {
   const metadata = message.metadata;
   if (!metadata || typeof metadata !== "object" || !("label" in metadata)) return null;
   const label = (metadata as { label?: unknown }).label;
-  return label === "PC model" || label === "Gemini" ? label : null;
+  return label === "PC model" || label === "DeepSeek" || label === "Gemini" ? label : null;
 }
 
 async function compressPhoto(file: File): Promise<File> {

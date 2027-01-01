@@ -23,16 +23,18 @@ Output directory: `dist`
 
 Copy `.env.example` for local use. On Vercel, set these in the project settings. Never commit a real Gemini key.
 
-- `GOOGLE_GENERATIVE_AI_API_KEY` — Google AI Studio key for the chat route. Chat still works without it when the local model variables below are all set. If neither Gemini nor the local model is configured, chat shows `assistant not configured yet`.
+- `GOOGLE_GENERATIVE_AI_API_KEY` — Google AI Studio key for the chat route. Chat still works without it when the local model or DeepSeek is configured. If none of those providers is configured, chat shows `assistant not configured yet`.
 - `GEMINI_MODEL` — optional model override. Default: `gemini-3.5-flash`.
 - `GEMINI_FALLBACK_MODEL` — optional lighter Gemini model used when the primary model hits a quota error or a 503. Default: `gemini-3.5-flash-lite`.
 - `LOCAL_LLM_URL` — optional OpenAI-compatible base URL, for example `https://your-machine.ts.net/v1`. A URL without `/v1` gets `/v1` appended.
 - `LOCAL_LLM_KEY` — bearer token for that local endpoint. Never commit a real key.
-- `LOCAL_LLM_MODEL` — model name the local server expects, for example `llama3.1:8b`.
+- `LOCAL_LLM_MODEL` — model name the local server expects, for example `qwen3.5:9b`.
+- `DEEPSEEK_API_KEY` — DeepSeek API key. Used after the PC model and before Gemini. The OpenAI-compatible base URL is `https://api.deepseek.com`.
+- `DEEPSEEK_MODEL` — optional DeepSeek model. Default: `deepseek-flash`.
 - `VITE_SUPABASE_URL` — Supabase project URL. The public URL is also the built-in default.
 - `VITE_SUPABASE_PUBLISHABLE_KEY` — Supabase publishable key. The public key is also the built-in default. Do not use a service role key in this app.
 
-When `LOCAL_LLM_URL`, `LOCAL_LLM_KEY`, and `LOCAL_LLM_MODEL` are all set, chat tries that model first. It checks the local `/models` endpoint with a 4 second timeout, so a PC that is off does not stall the request. If the local model does not start answering within 20 seconds, chat falls back as well. If the local model is unreachable or fails before an answer starts, chat falls back to Gemini. If Gemini hits a quota error or a 503, chat tries the lighter Gemini model. The chat bubble shows `PC model` or `Gemini` for the model that answered. `GET /api/chat` reports which providers are configured and does not return the URL or key. The local variables are optional. With them unset, chat uses Gemini and the lighter Gemini fallback.
+Provider order is PC model, then DeepSeek, then Gemini, then the lighter Gemini model. When `LOCAL_LLM_URL`, `LOCAL_LLM_KEY`, and `LOCAL_LLM_MODEL` are all set, chat tries that model first. It checks the local `/models` endpoint with a 4 second timeout, so a PC that is off does not stall the request. The local model receives a compact prompt and only the verified rows that match the question, kept near 6,000 input tokens so it fits an 8,192-token Ollama context. A local 400 or context-length error falls through immediately. If the local model is unreachable or fails before an answer starts, chat tries DeepSeek when `DEEPSEEK_API_KEY` is set. DeepSeek and Gemini receive the full verified dataset. If Gemini hits a quota error or a 503, chat tries the lighter Gemini model. The chat bubble shows `PC model`, `DeepSeek`, or `Gemini` for the model that answered. `GET /api/chat` reports which providers are configured and does not return keys or the local URL.
 
 ## Supabase auth
 

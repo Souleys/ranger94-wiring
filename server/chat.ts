@@ -15,12 +15,15 @@ import {
 import { z } from "zod";
 import { BUILTIN_SKILLS } from "../src/lib/builtin-skills.generated";
 import { buildSystemPrompt } from "../src/lib/grounding";
+import { buildLocalSystemPrompt, estimateTokens, LOCAL_INPUT_TOKEN_BUDGET } from "../src/lib/local-grounding";
 import { mergeSkills, selectSkills, skillBodies, skillIndex, type UserSkillRow } from "../src/lib/skill-select";
 import { testPlanSchema } from "../src/lib/test-steps";
 import {
   failureMessage,
+  DEEPSEEK_BASE_URL,
   probeLocal,
   providerStatus,
+  readDeepSeekConfig,
   readGeminiConfig,
   readLocalConfig,
   shouldTryLighterGemini,
@@ -274,8 +277,9 @@ export async function GET(): Promise<Response> {
 
 export async function POST(req: Request): Promise<Response> {
   const local = readLocalConfig();
+  const deepseek = readDeepSeekConfig();
   const gemini = readGeminiConfig();
-  if (!local && !gemini) {
+  if (!local && !deepseek && !gemini) {
     return json({ error: MISSING_KEY_MESSAGE }, 503);
   }
 
@@ -309,11 +313,36 @@ export async function POST(req: Request): Promise<Response> {
     }),
   };
 
-  const tried = { local: false, gemini: false };
+  const tried = { local: false, deepseek: false, gemini: false };
   let lastError: unknown = new Error("No model answered.");
 
   if (local && (await probeLocal(local))) {
     tried.local = true;
+    const localSkills = selectSkills(
+      skillState.skills,
+      lastUserText(messages),
+      [body.selected?.nodeId, body.selected?.connectorId, body.selected?.harnessId, body.selected?.pin].filter(Boolean).join(" "),
+      1,
+    );
+    const localExtra = `${extra}\n\nSKILL INDEX:\n${skillIndex(skillState.skills)}\n\nPRESELECTED SKILL:\n${skillBodies(localSkills)}`;
+    const localPrompt = buildLocalSystemPrompt({
+      query: lastUserText(messages),
+      selected: body.selected,
+      extraContext: localExtra,
+      reservedTokens:
+        estimateTokens(JSON.stringify(tools)) +
+        estimateTokens(messages.map((message) => JSON.stringify(message.parts)).join("\n")) +
+        200,
+    });
+    const localInstructions =
+      localPrompt.estimatedTokens > LOCAL_INPUT_TOKEN_BUDGET
+        ? buildLocalSystemPrompt({
+            query: lastUserText(messages),
+            selected: body.selected,
+            extraContext: extra,
+            reservedTokens: 900,
+          }).prompt
+        : localPrompt.prompt;
     const provider = createOpenAICompatible({
       name: "local",
       baseURL: local.baseUrl,
@@ -322,7 +351,7 @@ export async function POST(req: Request): Promise<Response> {
     const opened = await openModelStream({
       model: provider.chatModel(local.model),
       label: "PC model",
-      instructions: `${instructions}\n\n${LOCAL_MODEL_NOTE}`,
+      instructions: `${localInstructions}\n\n${LOCAL_MODEL_NOTE}`,
       messages: modelMessages,
       tools,
       maxRetries: 0,
@@ -333,6 +362,26 @@ export async function POST(req: Request): Promise<Response> {
   } else if (local) {
     tried.local = true;
     lastError = new Error("The PC model did not respond.");
+  }
+
+  if (deepseek) {
+    tried.deepseek = true;
+    const provider = createOpenAICompatible({
+      name: "deepseek",
+      baseURL: DEEPSEEK_BASE_URL,
+      apiKey: deepseek.apiKey,
+      transformRequestBody: (requestBody) => ({ ...requestBody, thinking: { type: "disabled" } }),
+    });
+    const opened = await openModelStream({
+      model: provider.chatModel(deepseek.model),
+      label: "DeepSeek",
+      instructions,
+      messages: modelMessages,
+      tools,
+      maxRetries: 0,
+    });
+    if (opened.ok) return streamResponse(opened.opened, tools, messages);
+    lastError = opened.error;
   }
 
   if (gemini) {

@@ -3,12 +3,16 @@ import { createServer } from "node:http";
 import {
   failureMessage,
   isBusyError,
+  isContextError,
   isQuotaError,
   localBaseUrl,
   providerStatus,
+  readDeepSeekConfig,
   readLocalConfig,
   shouldTryLighterGemini,
 } from "../server/chat-providers.ts";
+import { buildLocalSystemPrompt, estimateTokens } from "../src/lib/local-grounding.ts";
+import { buildSystemPrompt } from "../src/lib/grounding.ts";
 
 assert.equal(localBaseUrl("https://pc.example.ts.net/v1/"), "https://pc.example.ts.net/v1");
 assert.equal(localBaseUrl("https://pc.example.ts.net"), "https://pc.example.ts.net/v1");
@@ -37,14 +41,39 @@ assert.equal(JSON.stringify(status).includes("secret-key"), false);
 assert.equal(JSON.stringify(status).includes("gemini-secret"), false);
 assert.equal(JSON.stringify(status).includes("pc.example.ts.net"), false);
 
+assert.equal(readDeepSeekConfig({}), null);
+assert.deepEqual(readDeepSeekConfig({ DEEPSEEK_API_KEY: "deepseek-secret" }), {
+  apiKey: "deepseek-secret",
+  model: "deepseek-flash",
+});
+const deepseekStatus = providerStatus({ DEEPSEEK_API_KEY: "deepseek-secret" });
+assert.equal(deepseekStatus.configured, true);
+assert.equal(deepseekStatus.providers.deepseek.configured, true);
+assert.equal(deepseekStatus.providers.deepseek.model, "deepseek-flash");
+assert.equal(deepseekStatus.providers.local.configured, false);
+assert.equal(JSON.stringify(deepseekStatus).includes("deepseek-secret"), false);
+
+const localPrompt = buildLocalSystemPrompt({
+  query: "What wire color is PCM pin 1?",
+  selected: { nodeId: "pcm", connectorId: "pcm", harnessId: null, pin: "1" },
+  extraContext: "SAVED READINGS: the user is not signed in. Do not use or invent meter readings.",
+  reservedTokens: 900,
+});
+assert.match(localPrompt.prompt, /PCM C279 pin 1 \| YEL/);
+assert.match(localPrompt.prompt, /not verified in this app's data/);
+assert.equal(localPrompt.prompt.includes("VERIFIED DATA JSON"), false);
+assert.ok(localPrompt.estimatedTokens <= 6000, `local prompt estimate ${localPrompt.estimatedTokens}`);
+assert.ok(estimateTokens(buildSystemPrompt()) > 20000);
+
 assert.equal(providerStatus({}).configured, false);
 assert.equal(isQuotaError(new Error("429 RESOURCE_EXHAUSTED quota")), true);
 assert.equal(isBusyError(new Error("503 This model is currently experiencing high demand")), true);
 assert.equal(shouldTryLighterGemini(new Error("503 high demand")), true);
 assert.equal(shouldTryLighterGemini(new Error("bad request")), false);
+assert.equal(isContextError(new Error("400 the prompt is longer than the context length currently available to the model")), true);
 assert.match(
-  failureMessage(new Error("offline"), { local: true, gemini: true }),
-  /PC model and Gemini were both unavailable/,
+  failureMessage(new Error("offline"), { local: true, deepseek: false, gemini: true }),
+  /PC model, DeepSeek, and Gemini were unavailable/,
 );
 
 function listen(server) {
@@ -125,6 +154,7 @@ try {
   const getBody = await getResponse.json();
   assert.equal(getBody.configured, true);
   assert.equal(getBody.providers.local.model, "llama3.1:8b");
+  assert.equal(getBody.providers.deepseek.configured, false);
   assert.equal(JSON.stringify(getBody).includes("test-local-key"), false);
 
   const postResponse = await POST(
