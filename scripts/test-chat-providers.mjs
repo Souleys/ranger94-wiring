@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import {
+  failureMessage,
+  isBusyError,
+  isQuotaError,
+  localBaseUrl,
+  providerStatus,
+  readLocalConfig,
+  shouldTryLighterGemini,
+} from "../server/chat-providers.ts";
+
+assert.equal(localBaseUrl("https://pc.example.ts.net/v1/"), "https://pc.example.ts.net/v1");
+assert.equal(localBaseUrl("https://pc.example.ts.net"), "https://pc.example.ts.net/v1");
+
+assert.equal(readLocalConfig({ LOCAL_LLM_URL: "https://pc.example.ts.net/v1" }), null);
+assert.deepEqual(
+  readLocalConfig({
+    LOCAL_LLM_URL: "https://pc.example.ts.net/v1",
+    LOCAL_LLM_KEY: "secret-key",
+    LOCAL_LLM_MODEL: "llama3.1:8b",
+  }),
+  { baseUrl: "https://pc.example.ts.net/v1", apiKey: "secret-key", model: "llama3.1:8b" },
+);
+
+const status = providerStatus({
+  LOCAL_LLM_URL: "https://pc.example.ts.net/v1",
+  LOCAL_LLM_KEY: "secret-key",
+  LOCAL_LLM_MODEL: "llama3.1:8b",
+  GOOGLE_GENERATIVE_AI_API_KEY: "gemini-secret",
+});
+assert.equal(status.configured, true);
+assert.equal(status.providers.local.configured, true);
+assert.equal(status.providers.local.model, "llama3.1:8b");
+assert.equal(status.providers.gemini.configured, true);
+assert.equal(JSON.stringify(status).includes("secret-key"), false);
+assert.equal(JSON.stringify(status).includes("gemini-secret"), false);
+assert.equal(JSON.stringify(status).includes("pc.example.ts.net"), false);
+
+assert.equal(providerStatus({}).configured, false);
+assert.equal(isQuotaError(new Error("429 RESOURCE_EXHAUSTED quota")), true);
+assert.equal(isBusyError(new Error("503 This model is currently experiencing high demand")), true);
+assert.equal(shouldTryLighterGemini(new Error("503 high demand")), true);
+assert.equal(shouldTryLighterGemini(new Error("bad request")), false);
+assert.match(
+  failureMessage(new Error("offline"), { local: true, gemini: true }),
+  /PC model and Gemini were both unavailable/,
+);
+
+function listen(server) {
+  return new Promise((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      resolve(address.port);
+    });
+  });
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+const server = createServer(async (req, res) => {
+  const auth = req.headers.authorization;
+  if (auth !== "Bearer test-local-key") {
+    res.writeHead(401);
+    res.end("no");
+    return;
+  }
+  if (req.url === "/v1/models") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ data: [{ id: "llama3.1:8b" }] }));
+    return;
+  }
+  if (req.url === "/v1/chat/completions" && req.method === "POST") {
+    await readBody(req);
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.write(
+      `data: ${JSON.stringify({
+        id: "chatcmpl-test",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "llama3.1:8b",
+        choices: [{ index: 0, delta: { role: "assistant", content: "CKP is on the verified pin table." }, finish_reason: null }],
+      })}\n\n`,
+    );
+    res.write(
+      `data: ${JSON.stringify({
+        id: "chatcmpl-test",
+        object: "chat.completion.chunk",
+        created: 1,
+        model: "llama3.1:8b",
+        choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+      })}\n\n`,
+    );
+    res.write("data: [DONE]\n\n");
+    res.end();
+    return;
+  }
+  res.writeHead(404);
+  res.end("missing");
+});
+
+const port = await listen(server);
+const previous = {
+  LOCAL_LLM_URL: process.env.LOCAL_LLM_URL,
+  LOCAL_LLM_KEY: process.env.LOCAL_LLM_KEY,
+  LOCAL_LLM_MODEL: process.env.LOCAL_LLM_MODEL,
+  GOOGLE_GENERATIVE_AI_API_KEY: process.env.GOOGLE_GENERATIVE_AI_API_KEY,
+};
+
+process.env.LOCAL_LLM_URL = `http://127.0.0.1:${port}/v1`;
+process.env.LOCAL_LLM_KEY = "test-local-key";
+process.env.LOCAL_LLM_MODEL = "llama3.1:8b";
+delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
+
+try {
+  const { GET, POST } = await import("../server/chat.ts");
+  const getResponse = await GET();
+  const getBody = await getResponse.json();
+  assert.equal(getBody.configured, true);
+  assert.equal(getBody.providers.local.model, "llama3.1:8b");
+  assert.equal(JSON.stringify(getBody).includes("test-local-key"), false);
+
+  const postResponse = await POST(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        messages: [
+          {
+            id: "u1",
+            role: "user",
+            parts: [{ type: "text", text: "Where is the CKP sensor?" }],
+          },
+        ],
+      }),
+    }),
+  );
+  const streamText = await postResponse.text();
+  assert.equal(postResponse.ok, true, streamText);
+  assert.match(streamText, /PC model/);
+  assert.match(streamText, /CKP is on the verified pin table/);
+
+  process.env.LOCAL_LLM_URL = "http://127.0.0.1:9/v1";
+  const failed = await POST(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        messages: [{ id: "u2", role: "user", parts: [{ type: "text", text: "hello" }] }],
+      }),
+    }),
+  );
+  const failedBody = await failed.json();
+  assert.equal(failed.status, 502);
+  assert.match(failedBody.error, /PC model did not answer/);
+} finally {
+  server.close();
+  for (const [key, value] of Object.entries(previous)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+}
+
+console.log("chat provider checks passed");

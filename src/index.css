@@ -369,6 +369,11 @@ html[data-theme="night"] {
 
 .bubble.user { justify-self: end; background: #0c4a6e; }
 .bubble-text { white-space: pre-wrap; }
+.model-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin-bottom: 4px;
+}
 .chat-photo { max-width: 100%; border-radius: 8px; margin-top: 8px; }
 .chat-link {
   display: inline-flex;

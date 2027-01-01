@@ -2,12 +2,14 @@
 
 // server/chat.ts
 import { createGoogle } from "@ai-sdk/google";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
-  APICallError,
   convertToModelMessages,
+  createUIMessageStreamResponse,
   stepCountIs,
   streamText,
-  tool
+  tool,
+  toUIMessageStream
 } from "ai";
 import { z as z2 } from "zod";
 
@@ -2401,10 +2403,109 @@ var testPlanSchema = z.object({
   steps: z.array(testStepSchema).min(1).max(8)
 });
 
+// server/chat-providers.ts
+import { APICallError } from "ai";
+var LOCAL_CONNECT_TIMEOUT_MS = 4e3;
+var LIGHTER_GEMINI_MODEL = "gemini-3.5-flash-lite";
+var QUOTA_MESSAGE = "daily free limit reached, try again later";
+var BUSY_MESSAGE = "Gemini is busy right now. Try again later.";
+var ALL_FAILED_MESSAGE = "The assistant could not answer. The PC model and Gemini were both unavailable. Try again later.";
+var LOCAL_FAILED_MESSAGE = "The PC model did not answer. Try again later.";
+var GENERIC_FAILED_MESSAGE = "The assistant could not answer. Try again.";
+function localBaseUrl(raw) {
+  const trimmed = raw.trim().replace(/\/+$/, "");
+  return trimmed.endsWith("/v1") ? trimmed : `${trimmed}/v1`;
+}
+function readLocalConfig(env = process.env) {
+  const url = env.LOCAL_LLM_URL?.trim();
+  const apiKey = env.LOCAL_LLM_KEY?.trim();
+  const model = env.LOCAL_LLM_MODEL?.trim();
+  if (!url || !apiKey || !model) return null;
+  return { baseUrl: localBaseUrl(url), apiKey, model };
+}
+function readGeminiConfig(env = process.env) {
+  const apiKey = env.GOOGLE_GENERATIVE_AI_API_KEY?.trim();
+  if (!apiKey) return null;
+  const model = env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
+  const fallbackModel = env.GEMINI_FALLBACK_MODEL?.trim() || LIGHTER_GEMINI_MODEL;
+  return { apiKey, model, fallbackModel };
+}
+function providerStatus(env = process.env) {
+  const local = readLocalConfig(env);
+  const gemini = readGeminiConfig(env);
+  const configured = Boolean(local || gemini);
+  return {
+    configured,
+    model: gemini?.model ?? local?.model ?? DEFAULT_GEMINI_MODEL,
+    message: configured ? "ready" : "assistant not configured yet",
+    providers: {
+      local: {
+        configured: Boolean(local),
+        model: local?.model ?? null
+      },
+      gemini: {
+        configured: Boolean(gemini),
+        model: gemini?.model ?? null,
+        fallbackModel: gemini ? gemini.fallbackModel : null
+      }
+    }
+  };
+}
+function errorText(error) {
+  if (error instanceof Error) return `${error.name} ${error.message}`;
+  return String(error);
+}
+function statusCodeOf(error) {
+  if (APICallError.isInstance(error)) return error.statusCode;
+  if (error && typeof error === "object" && "statusCode" in error) {
+    const code = error.statusCode;
+    if (typeof code === "number") return code;
+  }
+  return void 0;
+}
+function isQuotaError(error) {
+  if (statusCodeOf(error) === 429) return true;
+  return /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(errorText(error));
+}
+function isBusyError(error) {
+  const status = statusCodeOf(error);
+  if (status === 503 || status === 502 || status === 504) return true;
+  return /\b503\b|high demand|unavailable|overloaded/i.test(errorText(error));
+}
+function shouldTryLighterGemini(error) {
+  return isQuotaError(error) || isBusyError(error);
+}
+function failureMessage(error, tried) {
+  if (tried.local && tried.gemini) {
+    if (isQuotaError(error)) {
+      return "The PC model did not answer, and Gemini hit its daily free limit. Try again later.";
+    }
+    if (isBusyError(error)) {
+      return "The PC model did not answer, and Gemini is busy right now. Try again later.";
+    }
+    return ALL_FAILED_MESSAGE;
+  }
+  if (tried.gemini && isQuotaError(error)) return QUOTA_MESSAGE;
+  if (tried.gemini && isBusyError(error)) return BUSY_MESSAGE;
+  if (tried.local && !tried.gemini) return LOCAL_FAILED_MESSAGE;
+  return GENERIC_FAILED_MESSAGE;
+}
+async function probeLocal(config, timeoutMs = LOCAL_CONNECT_TIMEOUT_MS) {
+  try {
+    const response = await fetch(`${config.baseUrl}/models`, {
+      headers: { Authorization: `Bearer ${config.apiKey}` },
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 // server/chat.ts
 var maxDuration = 60;
-var QUOTA_MESSAGE = "daily free limit reached, try again later";
 var MISSING_KEY_MESSAGE = "assistant not configured yet";
+var LOCAL_MODEL_NOTE = `You are answering from a smaller local model. Use the same tools when you can. If a tool call fails, answer in plain text and keep every accuracy rule. Never invent a pin, wire color, circuit, location, or spec. If a fact is not in the verified data, say exactly: not verified in this app's data.`;
 var SUPABASE_URL = process.env.VITE_SUPABASE_URL?.trim() || "https://hmuzhkpreqhjhxtrshhu.supabase.co";
 var SUPABASE_KEY = process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || "sb_publishable_Ue_glHq3LQsndHELsPMYlg_Z1X_lc7F";
 function json(body, status) {
@@ -2412,11 +2513,6 @@ function json(body, status) {
     status,
     headers: { "content-type": "application/json" }
   });
-}
-function isQuotaError(error) {
-  if (APICallError.isInstance(error) && error.statusCode === 429) return true;
-  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
-  return /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(text);
 }
 async function verifiedUser(token) {
   if (!token) return false;
@@ -2506,20 +2602,82 @@ async function readingsContext(body) {
   return `SAVED READINGS FOR THE SELECTED ITEM (newest first, signed-in user only):
 ${JSON.stringify(selected)}`;
 }
-async function GET() {
-  const configured = Boolean(process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim());
-  return json(
-    {
-      configured,
-      model: process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
-      message: configured ? "ready" : MISSING_KEY_MESSAGE
+function isUsablePart(part) {
+  return part.type === "text-delta" || part.type === "tool-result";
+}
+async function openModelStream(options) {
+  const result = streamText({
+    model: options.model,
+    instructions: options.instructions,
+    messages: options.messages,
+    stopWhen: stepCountIs(6),
+    tools: options.tools,
+    maxRetries: options.maxRetries,
+    timeout: options.firstChunkMs ? { firstChunkMs: options.firstChunkMs } : void 0
+  });
+  const reader = result.stream.getReader();
+  const held = [];
+  let usable = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const part = value;
+      held.push(value);
+      if (part.type === "error" || part.type === "tool-error" || part.type === "abort") {
+        await reader.cancel().catch(() => void 0);
+        return { ok: false, error: part.error ?? new Error("The model stopped before answering.") };
+      }
+      if (isUsablePart(part)) {
+        usable = true;
+        break;
+      }
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => void 0);
+    return { ok: false, error };
+  }
+  if (!usable) {
+    await reader.cancel().catch(() => void 0);
+    return { ok: false, error: new Error("The model returned an empty answer.") };
+  }
+  const stream = new ReadableStream({
+    async start(controller) {
+      for (const part of held) controller.enqueue(part);
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          controller.enqueue(value);
+        }
+        controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
     },
-    200
-  );
+    cancel() {
+      return reader.cancel();
+    }
+  });
+  return { ok: true, opened: { stream, label: options.label } };
+}
+function streamResponse(opened, tools, messages) {
+  const uiStream = toUIMessageStream({
+    stream: opened.stream,
+    tools,
+    originalMessages: messages,
+    messageMetadata: ({ part }) => part.type === "start" ? { label: opened.label } : void 0,
+    onError: () => "The assistant could not answer. Try again."
+  });
+  return createUIMessageStreamResponse({ stream: uiStream });
+}
+async function GET() {
+  return json(providerStatus(), 200);
 }
 async function POST(req) {
-  const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim();
-  if (!apiKey) {
+  const local = readLocalConfig();
+  const gemini = readGeminiConfig();
+  if (!local && !gemini) {
     return json({ error: MISSING_KEY_MESSAGE }, 503);
   }
   let body;
@@ -2529,44 +2687,83 @@ async function POST(req) {
     return json({ error: "Could not read the chat request." }, 400);
   }
   const messages = body.messages ?? [];
-  const google = createGoogle({ apiKey });
-  const modelId = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
   const extra = await readingsContext(body);
   const skillState = await skillsContext(body, messages);
-  try {
-    const result = streamText({
-      model: google(modelId),
-      instructions: buildSystemPrompt(`${extra}
+  const modelMessages = await convertToModelMessages(messages);
+  const instructions = buildSystemPrompt(`${extra}
 
-${skillState.text}`),
-      messages: await convertToModelMessages(messages),
-      stopWhen: stepCountIs(6),
-      tools: {
-        load_skill: tool({
-          description: "Load the full procedure for one skill from the skill index when the preselected skills are not enough.",
-          inputSchema: z2.object({ slug: z2.string() }),
-          execute: async ({ slug }) => {
-            const skill = skillState.skills.find((item) => item.slug === slug);
-            if (!skill) return { error: "That skill is not enabled." };
-            return { slug: skill.slug, title: skill.title, body: skill.body };
-          }
-        }),
-        present_test_steps: tool({
-          description: "Show guided meter test steps as cards. Use this for any how-to-test request or symptom diagnosis that needs measurements.",
-          inputSchema: testPlanSchema,
-          execute: async (plan) => plan
-        })
+${skillState.text}`);
+  const tools = {
+    load_skill: tool({
+      description: "Load the full procedure for one skill from the skill index when the preselected skills are not enough.",
+      inputSchema: z2.object({ slug: z2.string() }),
+      execute: async ({ slug }) => {
+        const skill = skillState.skills.find((item) => item.slug === slug);
+        if (!skill) return { error: "That skill is not enabled." };
+        return { slug: skill.slug, title: skill.title, body: skill.body };
       }
+    }),
+    present_test_steps: tool({
+      description: "Show guided meter test steps as cards. Use this for any how-to-test request or symptom diagnosis that needs measurements.",
+      inputSchema: testPlanSchema,
+      execute: async (plan) => plan
+    })
+  };
+  const tried = { local: false, gemini: false };
+  let lastError = new Error("No model answered.");
+  if (local && await probeLocal(local)) {
+    tried.local = true;
+    const provider = createOpenAICompatible({
+      name: "local",
+      baseURL: local.baseUrl,
+      apiKey: local.apiKey
     });
-    return result.toUIMessageStreamResponse({
-      onError: (error) => isQuotaError(error) ? QUOTA_MESSAGE : "The assistant could not answer. Try again."
+    const opened = await openModelStream({
+      model: provider.chatModel(local.model),
+      label: "PC model",
+      instructions: `${instructions}
+
+${LOCAL_MODEL_NOTE}`,
+      messages: modelMessages,
+      tools,
+      maxRetries: 0,
+      firstChunkMs: 2e4
     });
-  } catch (error) {
-    if (isQuotaError(error)) {
-      return json({ error: QUOTA_MESSAGE }, 429);
-    }
-    return json({ error: "The assistant could not answer. Try again." }, 502);
+    if (opened.ok) return streamResponse(opened.opened, tools, messages);
+    lastError = opened.error;
+  } else if (local) {
+    tried.local = true;
+    lastError = new Error("The PC model did not respond.");
   }
+  if (gemini) {
+    tried.gemini = true;
+    const google = createGoogle({ apiKey: gemini.apiKey });
+    const primary = await openModelStream({
+      model: google(gemini.model),
+      label: "Gemini",
+      instructions,
+      messages: modelMessages,
+      tools,
+      maxRetries: 1
+    });
+    if (primary.ok) return streamResponse(primary.opened, tools, messages);
+    lastError = primary.error;
+    if (gemini.fallbackModel !== gemini.model && shouldTryLighterGemini(primary.error)) {
+      const lighter = await openModelStream({
+        model: google(gemini.fallbackModel),
+        label: "Gemini",
+        instructions,
+        messages: modelMessages,
+        tools,
+        maxRetries: 1
+      });
+      if (lighter.ok) return streamResponse(lighter.opened, tools, messages);
+      lastError = lighter.error;
+    }
+  }
+  const message = failureMessage(lastError, tried);
+  const status = message.includes("daily free limit") ? 429 : 502;
+  return json({ error: message }, status);
 }
 export {
   GET,

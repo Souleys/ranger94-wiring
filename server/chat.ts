@@ -1,22 +1,36 @@
 import { createGoogle } from "@ai-sdk/google";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import {
-  APICallError,
   convertToModelMessages,
+  createUIMessageStreamResponse,
   stepCountIs,
   streamText,
   tool,
+  toUIMessageStream,
+  type LanguageModel,
+  type ModelMessage,
+  type ToolSet,
   type UIMessage,
 } from "ai";
 import { z } from "zod";
 import { BUILTIN_SKILLS } from "../src/lib/builtin-skills.generated";
-import { buildSystemPrompt, DEFAULT_GEMINI_MODEL } from "../src/lib/grounding";
+import { buildSystemPrompt } from "../src/lib/grounding";
 import { mergeSkills, selectSkills, skillBodies, skillIndex, type UserSkillRow } from "../src/lib/skill-select";
 import { testPlanSchema } from "../src/lib/test-steps";
+import {
+  failureMessage,
+  probeLocal,
+  providerStatus,
+  readGeminiConfig,
+  readLocalConfig,
+  shouldTryLighterGemini,
+  type ProviderLabel,
+} from "./chat-providers";
 
 export const maxDuration = 60;
 
-const QUOTA_MESSAGE = "daily free limit reached, try again later";
 const MISSING_KEY_MESSAGE = "assistant not configured yet";
+const LOCAL_MODEL_NOTE = `You are answering from a smaller local model. Use the same tools when you can. If a tool call fails, answer in plain text and keep every accuracy rule. Never invent a pin, wire color, circuit, location, or spec. If a fact is not in the verified data, say exactly: not verified in this app's data.`;
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL?.trim() || "https://hmuzhkpreqhjhxtrshhu.supabase.co";
 const SUPABASE_KEY =
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || "sb_publishable_Ue_glHq3LQsndHELsPMYlg_Z1X_lc7F";
@@ -50,12 +64,6 @@ function json(body: unknown, status: number): Response {
     status,
     headers: { "content-type": "application/json" },
   });
-}
-
-function isQuotaError(error: unknown): boolean {
-  if (APICallError.isInstance(error) && error.statusCode === 429) return true;
-  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error);
-  return /\b429\b|RESOURCE_EXHAUSTED|quota/i.test(text);
 }
 
 async function verifiedUser(token: string | undefined): Promise<boolean> {
@@ -168,21 +176,106 @@ async function readingsContext(body: ChatBody): Promise<string> {
   return `SAVED READINGS FOR THE SELECTED ITEM (newest first, signed-in user only):\n${JSON.stringify(selected)}`;
 }
 
-export async function GET(): Promise<Response> {
-  const configured = Boolean(process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim());
-  return json(
-    {
-      configured,
-      model: process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL,
-      message: configured ? "ready" : MISSING_KEY_MESSAGE,
+type ChatTools = ToolSet;
+
+type OpenedStream = {
+  stream: ReadableStream<unknown>;
+  label: ProviderLabel;
+};
+
+function isUsablePart(part: { type: string }): boolean {
+  return part.type === "text-delta" || part.type === "tool-result";
+}
+
+async function openModelStream(options: {
+  model: LanguageModel;
+  label: ProviderLabel;
+  instructions: string;
+  messages: ModelMessage[];
+  tools: ChatTools;
+  maxRetries: number;
+  firstChunkMs?: number;
+}): Promise<{ ok: true; opened: OpenedStream } | { ok: false; error: unknown }> {
+  const result = streamText({
+    model: options.model,
+    instructions: options.instructions,
+    messages: options.messages,
+    stopWhen: stepCountIs(6),
+    tools: options.tools,
+    maxRetries: options.maxRetries,
+    timeout: options.firstChunkMs ? { firstChunkMs: options.firstChunkMs } : undefined,
+  });
+
+  const reader = result.stream.getReader();
+  const held: unknown[] = [];
+  let usable = false;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const part = value as { type: string; error?: unknown };
+      held.push(value);
+      if (part.type === "error" || part.type === "tool-error" || part.type === "abort") {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, error: part.error ?? new Error("The model stopped before answering.") };
+      }
+      if (isUsablePart(part)) {
+        usable = true;
+        break;
+      }
+    }
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    return { ok: false, error };
+  }
+
+  if (!usable) {
+    await reader.cancel().catch(() => undefined);
+    return { ok: false, error: new Error("The model returned an empty answer.") };
+  }
+
+  const stream = new ReadableStream<unknown>({
+    async start(controller) {
+      for (const part of held) controller.enqueue(part);
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          controller.enqueue(value);
+        }
+        controller.close();
+      } catch (error) {
+        controller.error(error);
+      }
     },
-    200,
-  );
+    cancel() {
+      return reader.cancel();
+    },
+  });
+
+  return { ok: true, opened: { stream, label: options.label } };
+}
+
+function streamResponse(opened: OpenedStream, tools: ChatTools, messages: UIMessage[]): Response {
+  const uiStream = toUIMessageStream({
+    stream: opened.stream as Parameters<typeof toUIMessageStream>[0]["stream"],
+    tools,
+    originalMessages: messages,
+    messageMetadata: ({ part }) => (part.type === "start" ? { label: opened.label } : undefined),
+    onError: () => "The assistant could not answer. Try again.",
+  });
+  return createUIMessageStreamResponse({ stream: uiStream });
+}
+
+export async function GET(): Promise<Response> {
+  return json(providerStatus(), 200);
 }
 
 export async function POST(req: Request): Promise<Response> {
-  const apiKey = process.env.GOOGLE_GENERATIVE_AI_API_KEY?.trim();
-  if (!apiKey) {
+  const local = readLocalConfig();
+  const gemini = readGeminiConfig();
+  if (!local && !gemini) {
     return json({ error: MISSING_KEY_MESSAGE }, 503);
   }
 
@@ -194,43 +287,83 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   const messages = body.messages ?? [];
-  const google = createGoogle({ apiKey });
-  const modelId = (process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL) as Parameters<typeof google>[0];
   const extra = await readingsContext(body);
   const skillState = await skillsContext(body, messages);
-
-  try {
-    const result = streamText({
-      model: google(modelId),
-      instructions: buildSystemPrompt(`${extra}\n\n${skillState.text}`),
-      messages: await convertToModelMessages(messages),
-      stopWhen: stepCountIs(6),
-      tools: {
-        load_skill: tool({
-          description: "Load the full procedure for one skill from the skill index when the preselected skills are not enough.",
-          inputSchema: z.object({ slug: z.string() }),
-          execute: async ({ slug }) => {
-            const skill = skillState.skills.find((item) => item.slug === slug);
-            if (!skill) return { error: "That skill is not enabled." };
-            return { slug: skill.slug, title: skill.title, body: skill.body };
-          },
-        }),
-        present_test_steps: tool({
-          description:
-            "Show guided meter test steps as cards. Use this for any how-to-test request or symptom diagnosis that needs measurements.",
-          inputSchema: testPlanSchema,
-          execute: async (plan) => plan,
-        }),
+  const modelMessages = await convertToModelMessages(messages);
+  const instructions = buildSystemPrompt(`${extra}\n\n${skillState.text}`);
+  const tools: ChatTools = {
+    load_skill: tool({
+      description: "Load the full procedure for one skill from the skill index when the preselected skills are not enough.",
+      inputSchema: z.object({ slug: z.string() }),
+      execute: async ({ slug }) => {
+        const skill = skillState.skills.find((item) => item.slug === slug);
+        if (!skill) return { error: "That skill is not enabled." };
+        return { slug: skill.slug, title: skill.title, body: skill.body };
       },
-    });
+    }),
+    present_test_steps: tool({
+      description:
+        "Show guided meter test steps as cards. Use this for any how-to-test request or symptom diagnosis that needs measurements.",
+      inputSchema: testPlanSchema,
+      execute: async (plan) => plan,
+    }),
+  };
 
-    return result.toUIMessageStreamResponse({
-      onError: (error) => (isQuotaError(error) ? QUOTA_MESSAGE : "The assistant could not answer. Try again."),
+  const tried = { local: false, gemini: false };
+  let lastError: unknown = new Error("No model answered.");
+
+  if (local && (await probeLocal(local))) {
+    tried.local = true;
+    const provider = createOpenAICompatible({
+      name: "local",
+      baseURL: local.baseUrl,
+      apiKey: local.apiKey,
     });
-  } catch (error) {
-    if (isQuotaError(error)) {
-      return json({ error: QUOTA_MESSAGE }, 429);
-    }
-    return json({ error: "The assistant could not answer. Try again." }, 502);
+    const opened = await openModelStream({
+      model: provider.chatModel(local.model),
+      label: "PC model",
+      instructions: `${instructions}\n\n${LOCAL_MODEL_NOTE}`,
+      messages: modelMessages,
+      tools,
+      maxRetries: 0,
+      firstChunkMs: 20000,
+    });
+    if (opened.ok) return streamResponse(opened.opened, tools, messages);
+    lastError = opened.error;
+  } else if (local) {
+    tried.local = true;
+    lastError = new Error("The PC model did not respond.");
   }
+
+  if (gemini) {
+    tried.gemini = true;
+    const google = createGoogle({ apiKey: gemini.apiKey });
+    const primary = await openModelStream({
+      model: google(gemini.model as Parameters<typeof google>[0]),
+      label: "Gemini",
+      instructions,
+      messages: modelMessages,
+      tools,
+      maxRetries: 1,
+    });
+    if (primary.ok) return streamResponse(primary.opened, tools, messages);
+    lastError = primary.error;
+
+    if (gemini.fallbackModel !== gemini.model && shouldTryLighterGemini(primary.error)) {
+      const lighter = await openModelStream({
+        model: google(gemini.fallbackModel as Parameters<typeof google>[0]),
+        label: "Gemini",
+        instructions,
+        messages: modelMessages,
+        tools,
+        maxRetries: 1,
+      });
+      if (lighter.ok) return streamResponse(lighter.opened, tools, messages);
+      lastError = lighter.error;
+    }
+  }
+
+  const message = failureMessage(lastError, tried);
+  const status = message.includes("daily free limit") ? 429 : 502;
+  return json({ error: message }, status);
 }

@@ -38,9 +38,17 @@ function friendlyError(message: string | undefined): string {
   const text = message ?? "";
   if (/assistant not configured yet/i.test(text)) return "assistant not configured yet";
   if (/daily free limit reached/i.test(text) || /\b429\b/.test(text)) {
-    return "daily free limit reached, try again later";
+    return text.includes("PC model") ? text : "daily free limit reached, try again later";
   }
   return text || "The assistant could not answer. Try again.";
+}
+
+function modelLabel(message: UIMessage): string | null {
+  if (message.role !== "assistant") return null;
+  const metadata = message.metadata;
+  if (!metadata || typeof metadata !== "object" || !("label" in metadata)) return null;
+  const label = (metadata as { label?: unknown }).label;
+  return label === "PC model" || label === "Gemini" ? label : null;
 }
 
 async function compressPhoto(file: File): Promise<File> {
@@ -261,6 +269,7 @@ export function ChatSheet({
         ) : null}
         {messages.map((message) => (
           <article key={message.id} className={message.role === "user" ? "bubble user" : "bubble assistant"}>
+            {modelLabel(message) ? <div className="model-label">{modelLabel(message)}</div> : null}
             {message.parts.map((part, index) => {
               if (part.type === "text") {
                 return (

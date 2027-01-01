@@ -9,12 +9,13 @@
     "build:api": "node scripts/build-api.mjs",
     "build": "node scripts/build-skills.mjs && node scripts/build-api.mjs && tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --experimental-strip-types scripts/test-sync.mjs",
+    "test": "node --experimental-strip-types scripts/test-sync.mjs && node --experimental-strip-types --import ./scripts/register-ts-ext.mjs scripts/test-chat-providers.mjs",
     "preview": "vite preview",
     "typecheck:api": "tsc -p tsconfig.api.json"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.150",
+    "@ai-sdk/openai-compatible": "^3.0.112",
     "@ai-sdk/react": "^4.0.219",
     "@supabase/supabase-js": "^2.121.0",
     "ai": "^7.1.23",
