@@ -4,11 +4,12 @@ import { HARNESS_RUNS, HEX, MAP_NODES, NODE_LINKS } from "../data/wiring";
 type Props = {
   selectedHarness: string | null;
   selectedNode: string | null;
+  readingNodeIds?: Set<string>;
   onSelectHarness: (id: string) => void;
   onSelectNode: (id: string) => void;
 };
 
-export function HarnessMap({ selectedHarness, selectedNode, onSelectHarness, onSelectNode }: Props) {
+export function HarnessMap({ selectedHarness, selectedNode, readingNodeIds, onSelectHarness, onSelectNode }: Props) {
   const hasSel = selectedHarness !== null || selectedNode !== null;
   const activeNode = selectedNode ? MAP_NODES.find((n) => n.id === selectedNode) ?? null : null;
   const activeLinks = selectedNode
@@ -189,6 +190,7 @@ export function HarnessMap({ selectedHarness, selectedNode, onSelectHarness, onS
                   {isSelected ? <circle cx={n.x} cy={n.y} r={4.4} fill="none" stroke="#38bdf8" strokeWidth="0.7" opacity={0.85} /> : null}
                   {isEndpoint ? <circle cx={n.x} cy={n.y} r={3.3} fill="none" stroke="#f59e0b" strokeWidth="0.55" opacity={0.85} /> : null}
                   <circle cx={n.x} cy={n.y} r={r} fill={fill} stroke={stroke} strokeWidth="0.55" />
+                  {readingNodeIds?.has(n.id) ? <circle cx={n.x + 1.7} cy={n.y - 1.7} r={0.85} fill="#fbbf24" stroke="#0d1117" strokeWidth="0.25" /> : null}
                   <circle cx={n.x} cy={n.y} r={4.2} fill="transparent" />
                 </g>
               );

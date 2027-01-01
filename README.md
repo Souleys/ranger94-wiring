@@ -32,6 +32,14 @@ The assistant is instructed to answer wire colors, pins, circuits, locations, an
 
 Static pages work offline. Chat needs internet.
 
+## Meter readings
+
+Readings save on the phone first, then sync to Supabase when you are signed in and online. Sign-in uses an email code, not a magic link.
+
+The client reads `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`. The public project URL and publishable key are also the built-in defaults.
+
+Guided tests open from **How to test this**. Expected values come only from this app's verified data. If a value is not in that data, the step says `expected value not verified in this app's data` and labels any general principle as general guidance.
+
 ## Deploy
 
 Vercel: import the repo. The Vite build writes `dist`, and `/api/chat` is the serverless route.

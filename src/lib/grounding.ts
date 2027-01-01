@@ -31,7 +31,7 @@ import {
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
 
-export function buildSystemPrompt(): string {
+export function buildSystemPrompt(extraContext = ""): string {
   const nodeIndex = MAP_NODES.map((n) => `${n.id} | ${n.short} | ${n.name}`).join("\n");
   const harnessIndex = HARNESS_RUNS.map((h) => `${h.id} | ${h.name} | ${h.code}`).join("\n");
 
@@ -82,7 +82,19 @@ If the user attached a photo, describe only what is visible. Do not invent a wir
 
 For any electrical test, add a short safety note: disconnect the battery negative before unplugging the PCM, prefer the wire colors on the truck, and do not probe a circuit in a way the data does not support.
 
+Guided testing:
+When the user asks how to test an item, describes a symptom, or the message starts with "How to test", call the present_test_steps tool. Do not answer a test request as a wall of text.
+Each step must say what to test and why (what it proves or rules out), the meter setting, exactly where each probe goes using connector, pin, and circuit color from the verified data, whether to back-probe or unplug, the key or engine state, and the expected reading.
+Expected numeric or pass/fail values must come ONLY from the verified data below. Use the stated ranges exactly. Example from this data: CKP cranking is 0.3-1.2 V AC and idle is 2.0-6.0 V AC. Circuit 361 VPWR, with the battery connected, reads about 12 V only with the key ON, and the solid-red audit says ohms about 0 to EDIS C176 pin 8 or PCM pins 37/57.
+If no verified value exists, set expected_source to general_guidance, write exactly "expected value not verified in this app's data", and then explain the general principle clearly labeled as general guidance. Example of a principle, not a verified spec: a power feed should read near battery voltage, and a good ground should show a very low voltage drop. Do not invent a numeric ground spec.
+After the expected reading, say what a pass means, what a fail means, and the next step.
+Safety on every step: do not probe PCM or EDIS signal pins with a test light; disconnect the battery for resistance checks; treat the fuel system as pressurized and keep sparks away.
+Fill log with the target, pin, probes, key state, and measurement so the app can open the reading form.
+If saved readings for the selected item are included below, use those readings to interpret the result. Do not invent readings.
+target_id must be a map node id, connector id, harness id, or connectorId:pin from the indexes.
+
 Keep answers concise and usable in a garage.
+${extraContext}
 
 MAP NODE INDEX (id | short | name):
 ${nodeIndex}

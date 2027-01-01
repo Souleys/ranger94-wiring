@@ -1,7 +1,11 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { AccountBar } from "./components/AccountBar";
+import { AllReadings } from "./components/AllReadings";
 import { ChatSheet } from "./components/ChatSheet";
 import { ConnectorFace } from "./components/ConnectorFace";
 import { HarnessMap } from "./components/HarnessMap";
+import { ReadingForm, type ReadingPrefill } from "./components/ReadingForm";
+import { ReadingHistory } from "./components/ReadingHistory";
 import {
   CA_PCM_DIFF,
   CONNECTORS,
@@ -36,6 +40,8 @@ import {
   VACUUM_FIGURE_SOURCES,
   VACUUM_GAPS,
 } from "./data/reference";
+import { nodeIdsWithReadings, readingsForTarget, type MeterReading } from "./lib/readings";
+import { useReadings } from "./lib/use-readings";
 
 const NV = "Not verified";
 
@@ -169,6 +175,10 @@ export default function App() {
   const [vacView, setVacView] = useState<VacView>("federal");
   const [vacNote, setVacNote] = useState("egr");
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatSeed, setChatSeed] = useState<string | null>(null);
+  const [readingPrefill, setReadingPrefill] = useState<ReadingPrefill | null>(null);
+  const [editingReading, setEditingReading] = useState<MeterReading | null>(null);
+  const meter = useReadings();
 
   const activeHarness = useMemo(
     () => (selectedHarness ? HARNESS_RUNS.find((h) => h.id === selectedHarness) ?? null : null),
@@ -237,6 +247,21 @@ export default function App() {
     setSearchQuery("");
   }
 
+  const consumeChatSeed = useCallback(() => setChatSeed(null), []);
+
+  function openTest(prompt: string) {
+    setChatSeed(prompt);
+    setChatOpen(true);
+  }
+
+  function openLog(prefill: ReadingPrefill, existing: MeterReading | null = null) {
+    setChatOpen(false);
+    setEditingReading(existing);
+    setReadingPrefill(prefill);
+  }
+
+  const readingDots = useMemo(() => nodeIdsWithReadings(meter.readings, MAP_NODES), [meter.readings]);
+
   const activePin =
     activeConnector && selectedPin !== null
       ? activeConnector.pins.find((p) => p.pin === selectedPin) ?? null
@@ -269,6 +294,7 @@ export default function App() {
       <header className="top">
         <h1>{PAGE_TITLE}</h1>
         <p>{PAGE_SUMMARY}</p>
+        <AccountBar email={meter.email} sync={meter.sync} onSignedIn={() => void meter.refresh()} />
       </header>
 
       <PageSection
@@ -305,6 +331,7 @@ export default function App() {
           <HarnessMap
             selectedHarness={selectedHarness}
             selectedNode={selectedNode}
+            readingNodeIds={readingDots}
             onSelectHarness={pickHarness}
             onSelectNode={pickNode}
           />
@@ -319,6 +346,9 @@ export default function App() {
           </span>
           <span>
             <i className="swatch ground" /> Ground point
+          </span>
+          <span>
+            <i className="swatch reading" /> Has a saved reading
           </span>
         </div>
 
@@ -352,6 +382,50 @@ export default function App() {
             </div>
             <p>{activeHarness.feeds}</p>
             <p className="muted">Routing note: {activeHarness.approxNote}</p>
+            <div className="chip-row">
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() =>
+                  openLog({
+                    target_type: "harness",
+                    target_id: activeHarness.id,
+                    label: activeHarness.name,
+                    probe_from: activeHarness.name,
+                    probe_to: "",
+                  })
+                }
+              >
+                Log reading
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => openTest(`How to test harness ${activeHarness.name} (${activeHarness.id}, ${activeHarness.code}).`)}
+              >
+                How to test this
+              </button>
+            </div>
+            <ReadingHistory
+              readings={readingsForTarget(meter.readings, { harnessId: activeHarness.id })}
+              onEdit={(reading) =>
+                openLog(
+                  {
+                    target_type: reading.target_type,
+                    target_id: reading.target_id,
+                    label: activeHarness.name,
+                    pin: reading.pin,
+                    circuit: reading.circuit,
+                    probe_from: reading.probe_from,
+                    probe_to: reading.probe_to,
+                  },
+                  reading,
+                )
+              }
+              onDelete={(reading) => {
+                if (window.confirm("Delete this reading?")) void meter.remove(reading.client_id);
+              }}
+            />
             <div className="subhead">Connectors, junctions & grounds on this harness (tap one to trace its circuits):</div>
             <div className="node-grid">
               {activeHarness.nodes.map((nid) => {
@@ -445,15 +519,47 @@ export default function App() {
                   </div>
                 ) : null}
                 {activePin ? (
-                  <PropsList
-                    items={[
-                      { label: "Pin", value: String(activePin.pin) },
-                      { label: "Wire color", value: activePin.color },
-                      { label: "Function", value: activePin.function },
-                      { label: "Route", value: activePin.route },
-                      { label: "Controls", value: activePin.controls },
-                    ]}
-                  />
+                  <>
+                    <PropsList
+                      items={[
+                        { label: "Pin", value: String(activePin.pin) },
+                        { label: "Wire color", value: activePin.color },
+                        { label: "Function", value: activePin.function },
+                        { label: "Route", value: activePin.route },
+                        { label: "Controls", value: activePin.controls },
+                      ]}
+                    />
+                    <div className="chip-row">
+                      <button
+                        type="button"
+                        className="btn primary"
+                        onClick={() =>
+                          openLog({
+                            target_type: "pin",
+                            target_id: `${activeConnector.id}:${activePin.pin}`,
+                            label: `${activeConnector.name} pin ${activePin.pin} ${activePin.color}`,
+                            pin: String(activePin.pin),
+                            circuit: activePin.function,
+                            probe_from: `${activeConnector.name} pin ${activePin.pin} (${activePin.color})`,
+                            probe_to: "Ground or the other end of this circuit, as the test requires",
+                          })
+                        }
+                      >
+                        Log pin reading
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() =>
+                          openTest(
+                            `How to test ${activeConnector.name} pin ${activePin.pin}, wire ${activePin.color}, function ${activePin.function}.`,
+                          )
+                        }
+                      >
+                        How to test this
+                      </button>
+                    </div>
+                  </>
                 ) : (
                   <p className="muted">Tap a pin on the connector face to read its color, circuit and function.</p>
                 )}
@@ -470,12 +576,91 @@ export default function App() {
               </CollapsibleBlock>
             ) : null}
 
+            <div className="chip-row">
+              <button
+                type="button"
+                className="btn primary"
+                onClick={() =>
+                  openLog({
+                    target_type: activeNode.kind === "ground" ? "ground" : activeConnector ? "connector" : "component",
+                    target_id: activeConnector?.id ?? activeNode.id,
+                    label: activeNode.name,
+                    probe_from: activeNode.name,
+                    probe_to: activeNode.kind === "ground" ? "Battery negative or the circuit ground" : "",
+                  })
+                }
+              >
+                Log reading
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => openTest(`How to test ${activeNode.name} (${activeNode.id}).`)}
+              >
+                How to test this
+              </button>
+            </div>
+            <ReadingHistory
+              readings={readingsForTarget(meter.readings, {
+                nodeId: activeNode.id,
+                connectorId: activeConnector?.id ?? null,
+              })}
+              onEdit={(reading) =>
+                openLog(
+                  {
+                    target_type: reading.target_type,
+                    target_id: reading.target_id,
+                    label: activeNode.name,
+                    pin: reading.pin,
+                    circuit: reading.circuit,
+                    probe_from: reading.probe_from,
+                    probe_to: reading.probe_to,
+                  },
+                  reading,
+                )
+              }
+              onDelete={(reading) => {
+                if (window.confirm("Delete this reading?")) void meter.remove(reading.client_id);
+              }}
+            />
+
             <CollapsibleBlock
               title="Verified circuits & routing"
               defaultOpen={!activeConnector || activeConnector.pins.length === 0}
             >
               {activeNode.circuits && activeNode.circuits.length > 0 ? (
-                <DataTable columns={["Circuit", "Color", "From", "To", "Purpose"]} rows={activeNode.circuits} />
+                <div className="circuit-actions">
+                  <DataTable columns={["Circuit", "Color", "From", "To", "Purpose"]} rows={activeNode.circuits} />
+                  {activeNode.circuits.map((row) => (
+                    <div key={row.join("|")} className="chip-row">
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() =>
+                          openLog({
+                            target_type: "circuit",
+                            target_id: activeNode.id,
+                            label: `${activeNode.name} · ${row[0]} ${row[1]}`,
+                            circuit: row[0],
+                            probe_from: `${row[2]} (${row[1]})`,
+                            probe_to: row[3],
+                          })
+                        }
+                      >
+                        Log {row[0]}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() =>
+                          openTest(`How to test circuit ${row[0]}, color ${row[1]}, from ${row[2]} to ${row[3]}, on ${activeNode.name}.`)
+                        }
+                      >
+                        How to test {row[0]}
+                      </button>
+                    </div>
+                  ))}
+                </div>
               ) : activeLinks.length > 0 ? (
                 <DataTable
                   columns={["Wire / Circuit", "Connected to", "Purpose", "Source"]}
@@ -503,6 +688,44 @@ export default function App() {
                   { label: "Ground", value: activeNode.ground ?? NV },
                 ]}
               />
+              <div className="chip-row">
+                {activeNode.fuse ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      openLog({
+                        target_type: "fuse",
+                        target_id: activeNode.id,
+                        label: `${activeNode.name} fuse / relay`,
+                        probe_from: activeNode.fuse,
+                        probe_to: activeNode.name,
+                      })
+                    }
+                  >
+                    Log fuse reading
+                  </button>
+                ) : null}
+                {activeNode.ground ? (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      openLog({
+                        target_type: "ground",
+                        target_id: activeNode.id,
+                        label: `${activeNode.name} ground`,
+                        measurement: "ohms",
+                        key_state: "battery_disconnected",
+                        probe_from: activeNode.name,
+                        probe_to: activeNode.ground,
+                      })
+                    }
+                  >
+                    Log ground reading
+                  </button>
+                ) : null}
+              </div>
             </CollapsibleBlock>
 
             <CollapsibleBlock title="Specs, test values & related DTCs">
@@ -741,6 +964,29 @@ export default function App() {
         </div>
       </PageSection>
 
+      <PageSection heading="All readings" caption="Newest first. Filter the list or export a CSV." defaultOpen={false}>
+        <AllReadings
+          readings={meter.readings}
+          onEdit={(reading) =>
+            openLog(
+              {
+                target_type: reading.target_type,
+                target_id: reading.target_id,
+                label: `${reading.target_type} ${reading.target_id}`,
+                pin: reading.pin,
+                circuit: reading.circuit,
+                probe_from: reading.probe_from,
+                probe_to: reading.probe_to,
+              },
+              reading,
+            )
+          }
+          onDelete={(reading) => {
+            if (window.confirm("Delete this reading?")) void meter.remove(reading.client_id);
+          }}
+        />
+      </PageSection>
+
       <PageSection heading="What is still omitted / known gaps" defaultOpen={false}>
         <ul className="gap-list">
           {KNOWN_GAPS.map((gap) => (
@@ -772,10 +1018,43 @@ export default function App() {
       </button>
       <ChatSheet
         open={chatOpen}
+        seed={chatSeed}
+        context={{
+          accessToken: meter.accessToken,
+          selected: {
+            nodeId: selectedNode,
+            connectorId: activeConnector?.id ?? null,
+            harnessId: selectedHarness,
+            pin: selectedPin !== null ? String(selectedPin) : null,
+          },
+          readings: readingsForTarget(meter.readings, {
+            nodeId: selectedNode,
+            connectorId: activeConnector?.id ?? null,
+            harnessId: selectedNode ? null : selectedHarness,
+            pin: selectedPin !== null ? String(selectedPin) : null,
+          }),
+        }}
         onClose={() => setChatOpen(false)}
         onPickNode={pickNode}
         onPickHarness={pickHarness}
+        onLogReading={(prefill) => openLog(prefill)}
+        onSeedConsumed={consumeChatSeed}
       />
+      {readingPrefill ? (
+        <ReadingForm
+          prefill={readingPrefill}
+          existing={editingReading}
+          onCancel={() => {
+            setReadingPrefill(null);
+            setEditingReading(null);
+          }}
+          onSave={async (draft) => {
+            await meter.save(draft);
+            setReadingPrefill(null);
+            setEditingReading(null);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

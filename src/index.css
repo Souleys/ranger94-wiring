@@ -362,6 +362,100 @@ th { color: var(--muted); font-weight: 600; }
   color: #fde68a;
 }
 
+.account-bar {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.account-panel {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+
+.reading-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: var(--bg);
+  display: grid;
+  grid-template-rows: auto 1fr;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+.reading-form, .reading-filters, .all-readings {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  overflow: auto;
+}
+
+.reading-value-row {
+  display: grid;
+  grid-template-columns: 1.4fr 0.8fr;
+  gap: 8px;
+}
+
+.reading-form input, .reading-form select, .reading-form textarea,
+.account-panel input, .reading-filters input, .reading-filters select {
+  min-height: 52px;
+  font-size: 1.1rem;
+}
+
+.reading-form textarea { min-height: 96px; }
+
+select {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #0d1117;
+  color: var(--text);
+  padding: 10px 12px;
+}
+
+textarea {
+  width: 100%;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #0d1117;
+  color: var(--text);
+  padding: 10px 12px;
+  font: inherit;
+}
+
+.reading-list, .test-plan, .circuit-actions {
+  display: grid;
+  gap: 10px;
+}
+
+.reading-card, .test-step {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  background: #0d1117;
+  display: grid;
+  gap: 6px;
+}
+
+.reading-card-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.spec-note { color: #86efac; margin: 0; }
+.swatch.reading { width: 8px; height: 8px; background: #fbbf24; border-radius: 999px; }
+.bubble.assistant { max-width: 100%; }
+
 @media (min-width: 640px) {
   .node-grid { grid-template-columns: 1fr 1fr; }
 }

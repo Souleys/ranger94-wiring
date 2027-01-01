@@ -2,12 +2,31 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HARNESS_RUNS, MAP_NODES } from "../data/wiring";
+import type { MeterReading } from "../lib/readings";
+import { testPlanSchema, type TestPlan } from "../lib/test-steps";
+import type { ReadingPrefill } from "./ReadingForm";
+import { TestStepCards } from "./TestStepCards";
+
+export type ChatContext = {
+  accessToken: string | null;
+  selected: {
+    nodeId: string | null;
+    connectorId: string | null;
+    harnessId: string | null;
+    pin: string | null;
+  };
+  readings: MeterReading[];
+};
 
 type Props = {
   open: boolean;
+  seed: string | null;
+  context: ChatContext;
   onClose: () => void;
   onPickNode: (id: string) => void;
   onPickHarness: (id: string) => void;
+  onLogReading: (prefill: ReadingPrefill) => void;
+  onSeedConsumed: () => void;
 };
 
 const TOKEN = /\[\[(node|harness):([a-z0-9-]+)\]\]/g;
@@ -72,7 +91,23 @@ function renderAssistantText(
   });
 }
 
-export function ChatSheet({ open, onClose, onPickNode, onPickHarness }: Props) {
+function planFromPart(part: { type: string; state?: string; input?: unknown; output?: unknown }): TestPlan | null {
+  if (part.type !== "tool-present_test_steps") return null;
+  const candidate = part.state === "output-available" ? part.output : part.input;
+  const parsed = testPlanSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : null;
+}
+
+export function ChatSheet({
+  open,
+  seed,
+  context,
+  onClose,
+  onPickNode,
+  onPickHarness,
+  onLogReading,
+  onSeedConsumed,
+}: Props) {
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [input, setInput] = useState("");
@@ -80,11 +115,29 @@ export function ChatSheet({ open, onClose, onPickNode, onPickHarness }: Props) {
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const contextRef = useRef(context);
+  useEffect(() => {
+    contextRef.current = context;
+  }, [context]);
 
   const transport = useMemo(
     () =>
       new DefaultChatTransport({
         api: "/api/chat",
+        prepareSendMessagesRequest: ({ messages, id, trigger, messageId }) => {
+          const current = contextRef.current;
+          return {
+            body: {
+              id,
+              trigger,
+              messageId,
+              messages,
+              accessToken: current.accessToken,
+              selected: current.selected,
+              readings: current.accessToken ? current.readings.slice(0, 20) : [],
+            },
+          };
+        },
         fetch: async (input, init) => {
           const response = await fetch(input, init);
           if (!response.ok) {
@@ -130,13 +183,20 @@ export function ChatSheet({ open, onClose, onPickNode, onPickHarness }: Props) {
     scrollerRef.current?.scrollTo({ top: scrollerRef.current.scrollHeight });
   }, [messages, status]);
 
-  if (!open) return null;
-
   const busy = status === "submitted" || status === "streaming";
   const blocked = !online || configured === false;
 
-  async function submit() {
-    const text = input.trim();
+  useEffect(() => {
+    if (!open || !seed || configured !== true || blocked || busy) return;
+    const text = seed;
+    onSeedConsumed();
+    void sendMessage({ text });
+  }, [open, seed, configured, blocked, busy, onSeedConsumed, sendMessage]);
+
+  if (!open) return null;
+
+  async function submit(textOverride?: string) {
+    const text = (textOverride ?? input).trim();
     if ((!text && !photo) || busy || blocked) return;
     clearError();
     const files = photo
@@ -173,7 +233,7 @@ export function ChatSheet({ open, onClose, onPickNode, onPickHarness }: Props) {
         {online && configured === false ? <p className="banner">assistant not configured yet</p> : null}
         {messages.length === 0 && online && configured !== false ? (
           <p className="muted">
-            Ask about a connector, pin, wire color, fuse, or ground. You can attach a photo from the camera or gallery.
+            Ask how to test a connector, pin, or symptom. Test steps show as cards. You can attach a photo from the camera or gallery.
           </p>
         ) : null}
         {messages.map((message) => (
@@ -190,6 +250,10 @@ export function ChatSheet({ open, onClose, onPickNode, onPickHarness }: Props) {
               }
               if (part.type === "file" && part.mediaType?.startsWith("image/")) {
                 return <img key={index} className="chat-photo" src={part.url} alt={part.filename || "Attached photo"} />;
+              }
+              const plan = planFromPart(part as { type: string; state?: string; input?: unknown; output?: unknown });
+              if (plan) {
+                return <TestStepCards key={index} plan={plan} onLog={onLogReading} />;
               }
               return null;
             })}
@@ -252,7 +316,7 @@ export function ChatSheet({ open, onClose, onPickNode, onPickHarness }: Props) {
           <input
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            placeholder="Ask about a pin, color, or connector"
+            placeholder="Ask how to test a pin, circuit, or symptom"
             disabled={blocked || busy}
           />
           <button type="submit" className="btn primary" disabled={blocked || busy || (!input.trim() && !photo)}>

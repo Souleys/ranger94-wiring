@@ -11,5 +11,5 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true
   },
-  "include": ["api", "src/lib/grounding.ts", "src/data"]
+  "include": ["api", "src/lib/grounding.ts", "src/lib/test-steps.ts", "src/lib/reading-types.ts", "src/data"]
 }
