@@ -1,0 +1,83 @@
+import react from "@vitejs/plugin-react";
+import { defineConfig, type Plugin } from "vite";
+import { VitePWA } from "vite-plugin-pwa";
+
+function apiChat(): Plugin {
+  return {
+    name: "api-chat",
+    configureServer(server) {
+      server.middlewares.use(async (req, res, next) => {
+        if (!req.url?.startsWith("/api/chat")) {
+          next();
+          return;
+        }
+        const chunks: Buffer[] = [];
+        req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+        req.on("end", () => {
+          void (async () => {
+            const { GET, POST } = await import("./api/chat.ts");
+            const body = Buffer.concat(chunks);
+            const request = new Request(`http://localhost${req.url}`, {
+              method: req.method,
+              headers: req.headers as HeadersInit,
+              body: req.method === "GET" || req.method === "HEAD" ? undefined : body,
+            });
+            const response = req.method === "GET" ? await GET() : await POST(request);
+            res.statusCode = response.status;
+            response.headers.forEach((value, key) => res.setHeader(key, value));
+            if (!response.body) {
+              res.end();
+              return;
+            }
+            const reader = response.body.getReader();
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              res.write(Buffer.from(value));
+            }
+            res.end();
+          })().catch((error: unknown) => {
+            res.statusCode = 500;
+            res.end(error instanceof Error ? error.message : "chat failed");
+          });
+        });
+      });
+    },
+  };
+}
+
+export default defineConfig({
+  plugins: [
+    react(),
+    apiChat(),
+    VitePWA({
+      registerType: "autoUpdate",
+      includeAssets: ["icon-192.png", "icon-512.png", "apple-touch-icon.png", "figures/*.png"],
+      manifest: {
+        name: "1994 Ford Ranger 4.0L wiring",
+        short_name: "Ranger wiring",
+        description: "Offline harness map and verified wiring data for a US 1994 Ranger 4.0L.",
+        theme_color: "#0d1117",
+        background_color: "#0d1117",
+        display: "standalone",
+        start_url: "/",
+        icons: [
+          { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+        ],
+      },
+      workbox: {
+        navigateFallback: "/index.html",
+        navigateFallbackDenylist: [/^\/api\//],
+        globPatterns: ["**/*.{js,css,html,png,svg,webmanifest,ico}"],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        runtimeCaching: [
+          {
+            urlPattern: /^\/api\//,
+            handler: "NetworkOnly",
+          },
+        ],
+      },
+    }),
+  ],
+});
