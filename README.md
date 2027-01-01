@@ -30,13 +30,15 @@ Copy `.env.example` for local use. On Vercel, set these in the project settings.
 
 ## Supabase auth
 
-Sign-in uses the default Supabase email templates. Those messages contain a confirmation or magic link, not a 6-digit code. After the link is sent, open it in the same browser that requested it.
+Sign in inside the app with email and password. Creating an account sends the default confirmation email. Open that link in any browser, then return to the app and sign in with the password. A confirmation link does not have to open inside the installed app.
+
+If you already signed in with an email link in the browser, open Account and save a password. Use that password in the installed app.
+
+The email link remains a secondary option. Default templates contain a link, not a 6-digit code. An installed app may not receive a session created by a link that opened in the browser. The app re-checks the session when it becomes visible again.
 
 In Supabase URL configuration, set the Site URL to the live app origin and add that origin to Redirect URLs, including `https://ranger94-wiring.vercel.app/` and `http://localhost:5173/` for local testing.
 
-On iPhone, an installed home-screen app opens the email link in Safari. Sign in from Safari, or open the app URL in Safari. Readings still sync to the same account after sign-in.
-
-An optional code field remains in case the templates later include `{{ .Token }}`. Readings stay on the phone until sign-in completes, then they sync. Row Level Security keeps each signed-in user limited to their own rows.
+Readings stay on the phone until sign-in completes, then they sync. Row Level Security keeps each signed-in user limited to their own rows.
 
 ## Deploy
 

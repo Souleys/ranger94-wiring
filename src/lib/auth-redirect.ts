@@ -14,7 +14,26 @@ export function friendlyAuthError(error: { message?: string; status?: number; co
   if (/expired|otp_expired/i.test(text)) {
     return "That sign-in link or code is invalid or expired. Request a new email.";
   }
+  if (/email not confirmed|email_not_confirmed/i.test(text)) {
+    return "Confirm your email first. Open the confirmation link, then sign in here with your password.";
+  }
+  if (/invalid login credentials|invalid_credentials/i.test(text)) {
+    return "Wrong email or password.";
+  }
+  if (/password should be at least|password.*least/i.test(text)) {
+    return "Use a password with at least 6 characters.";
+  }
+  if (/user already registered|already been registered/i.test(text)) {
+    return "That email already has an account. Sign in with your password.";
+  }
   return text || "Sign-in failed.";
+}
+
+export function isStandaloneApp(): boolean {
+  if (typeof window === "undefined") return false;
+  const media = window.matchMedia?.("(display-mode: standalone)").matches;
+  const iosStandalone = "standalone" in navigator && Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+  return Boolean(media || iosStandalone);
 }
 
 function currentAuthParams(href = window.location.href): URLSearchParams {

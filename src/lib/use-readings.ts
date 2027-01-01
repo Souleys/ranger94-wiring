@@ -91,15 +91,27 @@ export function useReadings() {
     const onHash = () => {
       void handleRedirect();
     };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const onFocus = () => {
+      void refresh();
+    };
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
     window.addEventListener("hashchange", onHash);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("pageshow", onFocus);
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
       data.subscription.unsubscribe();
       window.removeEventListener("online", on);
       window.removeEventListener("offline", off);
       window.removeEventListener("hashchange", onHash);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("pageshow", onFocus);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [refresh]);
 
