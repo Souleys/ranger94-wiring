@@ -11,7 +11,7 @@ import {
   tool,
   toUIMessageStream
 } from "ai";
-import { z as z2 } from "zod";
+import { z as z3 } from "zod";
 
 // src/lib/builtin-skills.generated.ts
 var BUILTIN_SKILLS = [
@@ -2257,6 +2257,9 @@ After the expected reading, say what a pass means, what a fail means, and the ne
 Safety on every step: do not probe PCM or EDIS signal pins with a test light; disconnect the battery for resistance checks; treat the fuel system as pressurized and keep sparks away.
 Fill log with the target, pin, probes, key state, and measurement so the app can open the reading form.
 If saved readings for the selected item are included below, use those readings to interpret the result. Do not invent readings.
+
+Saving a reading:
+When the user asks to save or log a meter reading, call propose_reading only if the numeric value and the test point are both unambiguous. Map the point to an existing node id, connector id, connectorId:pin, or circuit from the verified data. Fill measurement, value, unit, key state if the user stated it, and a short note. Do not invent a value, point, circuit, or spec. If the value or point is ambiguous, ask one short question and do not call the tool. The app shows a card; nothing is saved until the user taps Save. Do not state a pass or fail verdict yourself. The app compares the value with the verified spec.
 target_id must be a map node id, connector id, harness id, or connectorId:pin from the indexes.
 
 Skills: follow the preselected skill bodies and any skill loaded with load_skill. Skills are procedure only. They never override the verified data. If a skill and the verified data disagree, the verified data wins. If a needed truck fact is missing, say not verified in this app's data.
@@ -2430,9 +2433,10 @@ Use only ids that appear in the retrieved rows.
 If the user attached a photo, describe only what is visible. Do not invent a wire color, pin, circuit, location, or spec from the photo.
 
 For any electrical test, add a short safety note: disconnect the battery negative before unplugging the PCM, and do not probe a circuit in a way the rows do not support.
-When the user asks how to test an item, describes a symptom, or the message starts with "How to test", call the present_test_steps tool if you can. If the tool call fails, answer in plain text and keep these accuracy rules.
+When the user asks how to test an item, describes a symptom, or the message starts with "How to test", call the present_test_steps tool if you can. If the tool call fails, answer in plain text and keep these accuracy rules. If a save or log request does not produce a propose_reading card, say the reading was not saved and ask the user to confirm the value and point.
 Expected values must come only from the retrieved rows. If no verified value is in those rows, say exactly "expected value not verified in this app's data".
 Do not invent meter readings.
+When the user asks to save or log a reading, call propose_reading only if the value and test point are both clear. Map the point to a node, connector pin, or circuit from the retrieved rows. If either is unclear, ask one short question and do not call the tool. Do not invent a value, point, or spec. Nothing is saved until the user taps Save.
 
 Skills are procedure only. They never override the retrieved rows.
 
@@ -2510,9 +2514,6 @@ function skillBodies(skills) {
 ${skill.body}`).join("\n\n");
 }
 
-// src/lib/test-steps.ts
-import { z } from "zod";
-
 // src/lib/reading-types.ts
 var TARGET_TYPES = [
   "connector",
@@ -2543,37 +2544,149 @@ var KEY_STATES = [
   "unknown"
 ];
 
-// src/lib/test-steps.ts
-var testStepSchema = z.object({
-  title: z.string(),
-  why: z.string(),
-  meter_setting: z.string(),
+// src/lib/proposed-reading.ts
+import { z } from "zod";
+var proposedReadingSchema = z.object({
+  point: z.string(),
+  target_type: z.enum(TARGET_TYPES),
+  target_id: z.string(),
+  pin: z.string().nullable(),
+  circuit: z.string().nullable(),
   measurement: z.enum(MEASUREMENTS),
-  probe_from: z.string(),
-  probe_to: z.string(),
-  probe_method: z.string(),
+  value: z.number().nullable(),
+  unit: z.string().nullable(),
   key_state: z.enum(KEY_STATES),
-  expected: z.string(),
-  expected_source: z.enum(["verified", "general_guidance"]),
-  pass_means: z.string(),
-  fail_means: z.string(),
-  next_step: z.string(),
-  safety: z.string(),
-  log: z.object({
-    target_type: z.enum(TARGET_TYPES),
-    target_id: z.string(),
-    pin: z.string().nullable(),
-    circuit: z.string().nullable(),
-    measurement: z.enum(MEASUREMENTS),
-    key_state: z.enum(KEY_STATES),
-    probe_from: z.string(),
-    probe_to: z.string()
+  probe_from: z.string().nullable(),
+  probe_to: z.string().nullable(),
+  note: z.string().nullable()
+});
+function connectorByName(text) {
+  const hay = text.toLowerCase();
+  return CONNECTORS.find((connector) => {
+    const names = [connector.id, connector.short, connector.name].map((item) => item.toLowerCase());
+    return names.some((name) => name.length >= 3 && hay.includes(name));
+  });
+}
+function nodeByName(text) {
+  const hay = text.toLowerCase();
+  return MAP_NODES.find((node) => {
+    const names = [node.id, node.short, node.name].map((item) => item.toLowerCase());
+    return names.some((name) => hay.includes(name));
+  });
+}
+function pinFromText(text) {
+  const match = text.match(/\bpin\s*([0-9]+)\b/i);
+  return match?.[1] ?? null;
+}
+function circuitFromPin(connectorId, pin) {
+  const connector = CONNECTORS.find((item) => item.id === connectorId);
+  const row = connector?.pins.find((item) => String(item.pin) === pin);
+  const match = row?.function.match(/\bckt\s*([0-9]+)\b/i) ?? row?.function.match(/\bcircuit\s*([0-9]+)\b/i);
+  return match?.[1] ?? null;
+}
+function resolveReadingTarget(input) {
+  const point = `${input.point ?? ""} ${input.target_id ?? ""} ${input.pin ? `pin ${input.pin}` : ""}`.trim();
+  const pin = input.pin?.trim() || pinFromText(point);
+  const rawId = input.target_id?.trim() ?? "";
+  const idPin = rawId.match(/^([a-z0-9-]+):([0-9]+)$/i);
+  const connector = CONNECTORS.find((item) => item.id === rawId || item.id === idPin?.[1]) ?? (point ? connectorByName(point) : void 0);
+  const node = MAP_NODES.find((item) => item.id === rawId || item.id === rawId.toLowerCase()) ?? (point ? nodeByName(point) : void 0);
+  const connectorId = connector?.id ?? node?.connectorId ?? null;
+  const pinNumber = pin ?? idPin?.[2] ?? null;
+  if (connectorId && pinNumber) {
+    const owner = CONNECTORS.find((item) => item.id === connectorId);
+    const pinRow = owner?.pins.find((item) => String(item.pin) === pinNumber);
+    if (!owner || !pinRow) {
+      return { question: `Pin ${pinNumber} is not in the verified data for that connector. Which connector and pin is this reading from?` };
+    }
+    return {
+      target_type: "pin",
+      target_id: `${owner.id}:${pinNumber}`,
+      pin: pinNumber,
+      circuit: input.circuit?.trim() || circuitFromPin(owner.id, pinNumber),
+      label: `${owner.short} pin ${pinNumber}`
+    };
+  }
+  if (node) {
+    return {
+      target_type: node.kind === "ground" ? "ground" : "component",
+      target_id: node.id,
+      pin: null,
+      circuit: input.circuit?.trim() || null,
+      label: node.short
+    };
+  }
+  if (connector) {
+    return {
+      target_type: "connector",
+      target_id: connector.id,
+      pin: null,
+      circuit: input.circuit?.trim() || null,
+      label: connector.short
+    };
+  }
+  if (input.circuit?.trim()) {
+    return {
+      target_type: "circuit",
+      target_id: input.circuit.trim(),
+      pin: null,
+      circuit: input.circuit.trim(),
+      label: `Circuit ${input.circuit.trim()}`
+    };
+  }
+  return { question: "Which connector and pin, ground, or circuit is this reading from?" };
+}
+function normalizeProposal(input) {
+  if (input.measurement !== "continuity" && (input.value === null || Number.isNaN(input.value))) {
+    return { ok: false, question: "What meter value should be saved?" };
+  }
+  const resolved = resolveReadingTarget(input);
+  if ("question" in resolved) return { ok: false, question: resolved.question };
+  return {
+    ok: true,
+    label: resolved.label,
+    reading: {
+      ...input,
+      target_type: resolved.target_type,
+      target_id: resolved.target_id,
+      pin: resolved.pin,
+      circuit: resolved.circuit
+    }
+  };
+}
+
+// src/lib/test-steps.ts
+import { z as z2 } from "zod";
+var testStepSchema = z2.object({
+  title: z2.string(),
+  why: z2.string(),
+  meter_setting: z2.string(),
+  measurement: z2.enum(MEASUREMENTS),
+  probe_from: z2.string(),
+  probe_to: z2.string(),
+  probe_method: z2.string(),
+  key_state: z2.enum(KEY_STATES),
+  expected: z2.string(),
+  expected_source: z2.enum(["verified", "general_guidance"]),
+  pass_means: z2.string(),
+  fail_means: z2.string(),
+  next_step: z2.string(),
+  safety: z2.string(),
+  log: z2.object({
+    target_type: z2.enum(TARGET_TYPES),
+    target_id: z2.string(),
+    pin: z2.string().nullable(),
+    circuit: z2.string().nullable(),
+    measurement: z2.enum(MEASUREMENTS),
+    key_state: z2.enum(KEY_STATES),
+    probe_from: z2.string(),
+    probe_to: z2.string()
   })
 });
-var testPlanSchema = z.object({
-  item: z.string(),
-  summary: z.string(),
-  steps: z.array(testStepSchema).min(1).max(8)
+var testPlanSchema = z2.object({
+  item: z2.string(),
+  summary: z2.string(),
+  steps: z2.array(testStepSchema).min(1).max(8)
 });
 
 // server/chat-providers.ts
@@ -2881,7 +2994,7 @@ ${skillState.text}`);
   const tools = {
     load_skill: tool({
       description: "Load the full procedure for one skill from the skill index when the preselected skills are not enough.",
-      inputSchema: z2.object({ slug: z2.string() }),
+      inputSchema: z3.object({ slug: z3.string() }),
       execute: async ({ slug }) => {
         const skill = skillState.skills.find((item) => item.slug === slug);
         if (!skill) return { error: "That skill is not enabled." };
@@ -2892,6 +3005,11 @@ ${skillState.text}`);
       description: "Show guided meter test steps as cards. Use this for any how-to-test request or symptom diagnosis that needs measurements.",
       inputSchema: testPlanSchema,
       execute: async (plan) => plan
+    }),
+    propose_reading: tool({
+      description: "Propose a meter reading for the user to review. Use this only when the user asks to save or log a reading and both the value and the test point are unambiguous. Do not save it. If the value or point is unclear, do not call this tool; ask one short question instead.",
+      inputSchema: proposedReadingSchema,
+      execute: async (proposal) => normalizeProposal(proposal)
     })
   };
   const tried = { local: false, deepseek: false, gemini: false };

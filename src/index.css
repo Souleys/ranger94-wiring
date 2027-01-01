@@ -447,6 +447,10 @@ html[data-theme="night"] {
   gap: 8px;
 }
 
+.proposed-reading input, .proposed-reading select {
+  min-height: 44px;
+  width: 100%;
+}
 .reading-form input, .reading-form select, .reading-form textarea,
 .account-panel input, .reading-filters input, .reading-filters select {
   min-height: 52px;

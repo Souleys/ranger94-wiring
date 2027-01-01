@@ -15,6 +15,7 @@
     "server",
     "src/lib/grounding.ts",
     "src/lib/local-grounding.ts",
+    "src/lib/proposed-reading.ts",
     "src/lib/test-steps.ts",
     "src/lib/reading-types.ts",
     "src/lib/skill-select.ts",

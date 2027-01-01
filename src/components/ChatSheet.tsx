@@ -3,8 +3,10 @@ import type { UIMessage } from "ai";
 import { DefaultChatTransport } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HARNESS_RUNS, MAP_NODES } from "../data/wiring";
-import type { MeterReading } from "../lib/readings";
+import type { MeterReading, ReadingDraft } from "../lib/readings";
+import { parseReadingUtterance } from "../lib/proposed-reading";
 import { testPlanSchema, type TestPlan } from "../lib/test-steps";
+import { ProposedReadingCard, proposalFromPart } from "./ProposedReadingCard";
 import type { ReadingPrefill } from "./ReadingForm";
 import { TestStepCards } from "./TestStepCards";
 import { clearChatHistory, loadChatHistory, saveChatHistory } from "../lib/garage-store";
@@ -29,6 +31,7 @@ type Props = {
   onPickNode: (id: string) => void;
   onPickHarness: (id: string) => void;
   onLogReading: (prefill: ReadingPrefill) => void;
+  onSaveReading: (draft: ReadingDraft) => Promise<MeterReading | void>;
   onSeedConsumed: () => void;
 };
 
@@ -102,6 +105,54 @@ function renderAssistantText(
   });
 }
 
+function ReadingFallback({
+  messages,
+  onLogReading,
+}: {
+  messages: UIMessage[];
+  onLogReading: (prefill: ReadingPrefill) => void;
+}) {
+  const lastUser = [...messages].reverse().find((message) => message.role === "user");
+  const lastAssistant = [...messages].reverse().find((message) => message.role === "assistant");
+  if (!lastUser || !lastAssistant) return null;
+  const text = lastUser.parts
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join(" ");
+  const parsed = parseReadingUtterance(text);
+  if (!parsed) return null;
+  const hasCard = lastAssistant.parts.some((part) => part.type === "tool-propose_reading");
+  if (hasCard) return null;
+  return (
+    <div className="banner">
+      <p>The assistant did not open a reading card. Nothing was saved.</p>
+      {parsed.ok ? (
+        <button
+          type="button"
+          className="btn"
+          onClick={() =>
+            onLogReading({
+              target_type: parsed.reading.target_type,
+              target_id: parsed.reading.target_id,
+              label: parsed.label,
+              pin: parsed.reading.pin,
+              circuit: parsed.reading.circuit,
+              measurement: parsed.reading.measurement,
+              key_state: parsed.reading.key_state,
+              probe_from: parsed.reading.probe_from,
+              probe_to: parsed.reading.probe_to,
+            })
+          }
+        >
+          Open reading form
+        </button>
+      ) : (
+        <p>{parsed.question}</p>
+      )}
+    </div>
+  );
+}
+
 function planFromPart(part: { type: string; state?: string; input?: unknown; output?: unknown }): TestPlan | null {
   if (part.type !== "tool-present_test_steps") return null;
   const candidate = part.state === "output-available" ? part.output : part.input;
@@ -117,12 +168,14 @@ export function ChatSheet({
   onPickNode,
   onPickHarness,
   onLogReading,
+  onSaveReading,
   onSeedConsumed,
 }: Props) {
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [input, setInput] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
+  const speechOk = typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
   const cameraRef = useRef<HTMLInputElement>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -264,7 +317,7 @@ export function ChatSheet({
         {online && configured === false ? <p className="banner">assistant not configured yet</p> : null}
         {messages.length === 0 && online && configured !== false ? (
           <p className="muted">
-            Ask how to test a connector, pin, or symptom. Test steps show as cards. You can attach a photo from the camera or gallery.
+            Ask how to test a connector, pin, or symptom. You can also say “save 12.4 volts at EDIS pin 8”. Nothing is stored until you tap Save.
           </p>
         ) : null}
         {messages.map((message) => (
@@ -287,12 +340,38 @@ export function ChatSheet({
               if (plan) {
                 return <TestStepCards key={index} plan={plan} onLog={onLogReading} />;
               }
+              const proposal = proposalFromPart(part as { type: string; state?: string; input?: unknown; output?: unknown });
+              if (proposal) {
+                const toolCallId = "toolCallId" in part && typeof part.toolCallId === "string" ? part.toolCallId : `${message.id}-${index}`;
+                return (
+                  <ProposedReadingCard
+                    key={toolCallId}
+                    toolCallId={toolCallId}
+                    proposal={proposal}
+                    onSave={onSaveReading}
+                    onOpenForm={() =>
+                      onLogReading({
+                        target_type: proposal.target_type,
+                        target_id: proposal.target_id,
+                        label: proposal.point,
+                        pin: proposal.pin,
+                        circuit: proposal.circuit,
+                        measurement: proposal.measurement,
+                        key_state: proposal.key_state,
+                        probe_from: proposal.probe_from,
+                        probe_to: proposal.probe_to,
+                      })
+                    }
+                  />
+                );
+              }
               return null;
             })}
           </article>
         ))}
         {busy ? <p className="muted">Looking up verified data…</p> : null}
         {error ? <p className="banner">{friendlyError(error.message)}</p> : null}
+        {!busy && messages.length > 0 ? <ReadingFallback messages={messages} onLogReading={onLogReading} /> : null}
       </div>
 
       <form
@@ -351,6 +430,24 @@ export function ChatSheet({
             placeholder="Ask how to test a pin, circuit, or symptom"
             disabled={blocked || busy}
           />
+          <button
+            type="button"
+            className="btn"
+            disabled={blocked || busy || !speechOk}
+            onClick={() => {
+              const Ctor = (window as Window & { SpeechRecognition?: new () => { start: () => void; onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null }; webkitSpeechRecognition?: new () => { start: () => void; onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null } }).SpeechRecognition
+                || (window as Window & { webkitSpeechRecognition?: new () => { start: () => void; onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null } }).webkitSpeechRecognition;
+              if (!Ctor) return;
+              const recognition = new Ctor();
+              recognition.onresult = (event) => {
+                const text = event.results[0]?.[0]?.transcript ?? "";
+                if (text) setInput((current) => (current ? `${current} ${text}` : text));
+              };
+              recognition.start();
+            }}
+          >
+            Dictate
+          </button>
           <button type="submit" className="btn primary" disabled={blocked || busy || (!input.trim() && !photo)}>
             Send
           </button>

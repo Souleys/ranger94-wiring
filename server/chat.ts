@@ -17,6 +17,7 @@ import { BUILTIN_SKILLS } from "../src/lib/builtin-skills.generated";
 import { buildSystemPrompt } from "../src/lib/grounding";
 import { buildLocalSystemPrompt, estimateTokens, LOCAL_INPUT_TOKEN_BUDGET } from "../src/lib/local-grounding";
 import { mergeSkills, selectSkills, skillBodies, skillIndex, type UserSkillRow } from "../src/lib/skill-select";
+import { normalizeProposal, proposedReadingSchema } from "../src/lib/proposed-reading";
 import { testPlanSchema } from "../src/lib/test-steps";
 import {
   failureMessage,
@@ -310,6 +311,12 @@ export async function POST(req: Request): Promise<Response> {
         "Show guided meter test steps as cards. Use this for any how-to-test request or symptom diagnosis that needs measurements.",
       inputSchema: testPlanSchema,
       execute: async (plan) => plan,
+    }),
+    propose_reading: tool({
+      description:
+        "Propose a meter reading for the user to review. Use this only when the user asks to save or log a reading and both the value and the test point are unambiguous. Do not save it. If the value or point is unclear, do not call this tool; ask one short question instead.",
+      inputSchema: proposedReadingSchema,
+      execute: async (proposal) => normalizeProposal(proposal),
     }),
   };
 

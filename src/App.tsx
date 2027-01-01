@@ -1070,6 +1070,7 @@ export default function App() {
         onPickNode={pickNode}
         onPickHarness={pickHarness}
         onLogReading={(prefill) => openLog(prefill)}
+        onSaveReading={(draft) => meter.save(draft)}
         onSeedConsumed={consumeChatSeed}
       />
       <SkillsScreen open={skillsOpen} signedIn={Boolean(meter.email)} onClose={() => setSkillsOpen(false)} />
