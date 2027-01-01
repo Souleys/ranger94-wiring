@@ -6,6 +6,7 @@ import {
   type Measurement,
   type TargetType,
 } from "./reading-types";
+import { isOwnerUser } from "./owner";
 import { supabase } from "./supabase";
 import { mergeAfterUpload } from "./sync-merge";
 
@@ -198,7 +199,7 @@ export async function syncReadings(): Promise<{ readings: MeterReading[]; error:
   const local = await loadLocalReadings();
   const { data: sessionData } = await supabase.auth.getSession();
   const session = sessionData.session;
-  if (!session) {
+  if (!session || !isOwnerUser(session.user.id)) {
     return { readings: local.filter((row) => !row.deleted), error: null };
   }
   if (typeof navigator !== "undefined" && !navigator.onLine) {

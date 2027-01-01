@@ -43,6 +43,33 @@ export function AccountBar({ email, sync, onSignedIn, openRequest = 0 }: Props) 
     onSignedIn();
   }
 
+  async function signUp() {
+    const trimmed = address.trim();
+    if (!trimmed || password.length < 6) {
+      setMessage("Use a password with at least 6 characters.");
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    const { data, error } = await supabase.auth.signUp({
+      email: trimmed,
+      password,
+      options: { emailRedirectTo: `${window.location.origin}/` },
+    });
+    setBusy(false);
+    if (error) {
+      setMessage(friendlyAuthError(error));
+      return;
+    }
+    if (data.session) {
+      setPassword("");
+      setOpen(false);
+      onSignedIn();
+      return;
+    }
+    setMessage("Check your email and open the confirmation link. Then come back here and sign in with your password.");
+  }
+
   async function sendLink() {
     const trimmed = address.trim();
     if (!trimmed) return;
@@ -52,7 +79,7 @@ export function AccountBar({ email, sync, onSignedIn, openRequest = 0 }: Props) 
       email: trimmed,
       options: {
         emailRedirectTo: `${window.location.origin}/`,
-        shouldCreateUser: false,
+        shouldCreateUser: true,
       },
     });
     setBusy(false);
@@ -162,12 +189,15 @@ export function AccountBar({ email, sync, onSignedIn, openRequest = 0 }: Props) 
               <button type="button" className="btn primary" disabled={busy || !address.trim() || !password} onClick={() => void signIn()}>
                 Sign in
               </button>
+              <button type="button" className="btn" disabled={busy || !address.trim() || password.length < 6} onClick={() => void signUp()}>
+                Create account
+              </button>
               {standalone ? (
                 <p className="muted">
                   Sign in here with your password. An email link may open in the browser instead of this installed app.
                 </p>
               ) : (
-                <p className="muted">Use your password to sign in. New accounts are closed.</p>
+                <p className="muted">Use your password to sign in. After you create an account, confirm the email, then sign in here.</p>
               )}
               <button type="button" className="btn" onClick={() => setShowLink((value) => !value)}>
                 Email me a sign-in link

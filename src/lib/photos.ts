@@ -1,3 +1,4 @@
+import { isOwnerUser } from "./owner";
 import { supabase } from "./supabase";
 
 const DB_NAME = "ranger-reading-photos";
@@ -54,7 +55,7 @@ export async function loadPhotos(): Promise<StoredPhoto[]> {
 export async function syncPhotos(): Promise<string | null> {
   const { data } = await supabase.auth.getSession();
   const userId = data.session?.user.id;
-  if (!userId || !navigator.onLine) return null;
+  if (!userId || !isOwnerUser(userId) || !navigator.onLine) return null;
   const photos = await loadPhotos();
   try {
     for (const photo of photos.filter((row) => row.pending)) {

@@ -39,7 +39,7 @@ Provider order is PC model, then DeepSeek, then Gemini, then the lighter Gemini 
 
 ## Supabase auth
 
-Sign in inside the app with email and password. New sign-ups are closed. The assistant answers only for a signed-in user whose id is in `ALLOWED_USER_IDS`.
+Sign in inside the app with email and password. Creating an account sends a confirmation email. Open that link, then sign in with the password. A new account does not get the owner's assistant providers. The owner's assistant answers only for a signed-in user whose id is in `ALLOWED_USER_IDS`. Anyone else can use their own Gemini or DeepSeek key.
 
 If you already signed in with an email link in the browser, open Account and save a password. Use that password in the installed app.
 
@@ -47,7 +47,7 @@ The email link remains a secondary option. Default templates contain a link, not
 
 In Supabase URL configuration, set the Site URL to the live app origin and add that origin to Redirect URLs, including `https://ranger94-wiring.vercel.app/` and `http://localhost:5173/` for local testing.
 
-Readings stay on the phone until sign-in completes, then they sync. Row Level Security keeps each signed-in user limited to their own rows.
+Readings and photos stay on the device. They sync to Supabase only for the owner account. Other signed-in users see "Saved on this device only" and can still export a CSV. Row Level Security blocks every other account from reading or writing those rows and photos.
 
 ## Deploy
 

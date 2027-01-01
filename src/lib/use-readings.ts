@@ -10,9 +10,17 @@ import {
   type ReadingDraft,
   type SyncStatus,
 } from "./readings";
+import { isOwnerUser } from "./owner";
 import { supabase } from "./supabase";
 
-function statusFor(online: boolean, signedIn: boolean, readings: MeterReading[], error: string | null, syncing: boolean): SyncStatus {
+function statusFor(
+  online: boolean,
+  signedIn: boolean,
+  owner: boolean,
+  readings: MeterReading[],
+  error: string | null,
+  syncing: boolean,
+): SyncStatus {
   const pending = readings.filter((row) => row.pending).length;
   if (syncing) {
     return { online, signedIn, pending, state: "syncing", message: "Syncing readings…" };
@@ -28,6 +36,9 @@ function statusFor(online: boolean, signedIn: boolean, readings: MeterReading[],
       state: "local",
       message: pending > 0 ? `${pending} reading${pending === 1 ? "" : "s"} saved on this phone. Sign in to sync.` : "Sign in to sync readings.",
     };
+  }
+  if (!owner) {
+    return { online, signedIn, pending, state: "local", message: "Saved on this device only" };
   }
   if (!online) {
     return {
@@ -47,6 +58,7 @@ function statusFor(online: boolean, signedIn: boolean, readings: MeterReading[],
 export function useReadings() {
   const [readings, setReadings] = useState<MeterReading[]>([]);
   const [email, setEmail] = useState<string | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [syncing, setSyncing] = useState(false);
@@ -59,8 +71,9 @@ export function useReadings() {
     setReadings(local);
     const { data } = await supabase.auth.getSession();
     setEmail(data.session?.user.email ?? null);
+    setUserId(data.session?.user.id ?? null);
     setAccessToken(data.session?.access_token ?? null);
-    if (!data.session || !navigator.onLine) return;
+    if (!data.session || !isOwnerUser(data.session.user.id) || !navigator.onLine) return;
     setSyncing(true);
     const result = await syncReadings();
     const photoError = await syncPhotos();
@@ -138,7 +151,7 @@ export function useReadings() {
     [refresh],
   );
 
-  const sync = statusFor(online, Boolean(email), readings, syncError, syncing);
+  const sync = statusFor(online, Boolean(email), isOwnerUser(userId), readings, syncError, syncing);
 
   return { readings, email, accessToken, sync, save, remove, refresh, authToast, authError };
 }
