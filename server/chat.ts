@@ -362,7 +362,7 @@ export async function POST(req: Request): Promise<Response> {
       messages: modelMessages,
       tools,
       maxRetries: 0,
-      firstChunkMs: 20000,
+      firstChunkMs: 35000,
     });
     if (opened.ok) return streamResponse(opened.opened, tools, messages);
     lastError = opened.error;
