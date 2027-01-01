@@ -12,6 +12,7 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     persistSession: true,
     autoRefreshToken: true,
     detectSessionInUrl: true,
-    flowType: "pkce",
+    // Default Confirm signup / Magic Link templates redirect with tokens in the URL hash.
+    flowType: "implicit",
   },
 });

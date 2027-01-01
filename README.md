@@ -30,10 +30,14 @@ Copy `.env.example` for local use. On Vercel, set these in the project settings.
 
 ## Supabase auth
 
-Sign-in uses an email one-time code. In the Supabase Auth email templates for Confirm signup and Magic Link, include `{{ .Token }}` so the message contains the 6-digit code. A link-only template will not work with the code field in the installed app.
+Sign-in uses the default Supabase email templates. Those messages contain a confirmation or magic link, not a 6-digit code. After the link is sent, open it in the same browser that requested it.
 
-Readings and user skills sync only after sign-in. Row Level Security keeps each signed-in user limited to their own rows.
+In Supabase URL configuration, set the Site URL to the live app origin and add that origin to Redirect URLs, including `https://ranger94-wiring.vercel.app/` and `http://localhost:5173/` for local testing.
+
+On iPhone, an installed home-screen app opens the email link in Safari. Sign in from Safari, or open the app URL in Safari. Readings still sync to the same account after sign-in.
+
+An optional code field remains in case the templates later include `{{ .Token }}`. Readings stay on the phone until sign-in completes, then they sync. Row Level Security keeps each signed-in user limited to their own rows.
 
 ## Deploy
 
-Vercel framework preset: Vite. Build command: `npm run build`. Output directory: `dist`. `/api/chat` is a Node.js serverless function.
+Vercel framework preset: Vite. Build command: `npm run build`. Output directory: `dist`. The build bundles `/api/chat` into one Node ESM file so Vercel can load it.

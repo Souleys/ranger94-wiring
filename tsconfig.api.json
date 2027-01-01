@@ -12,7 +12,7 @@
     "erasableSyntaxOnly": true
   },
   "include": [
-    "api",
+    "server",
     "src/lib/grounding.ts",
     "src/lib/test-steps.ts",
     "src/lib/reading-types.ts",

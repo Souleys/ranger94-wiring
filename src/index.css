@@ -367,6 +367,20 @@ th { color: var(--muted); font-weight: 600; }
   color: #fde68a;
 }
 
+.toast {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #14532d;
+  color: #dcfce7;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+
 .account-bar {
   margin-top: 12px;
   display: grid;

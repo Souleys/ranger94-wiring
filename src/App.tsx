@@ -298,10 +298,16 @@ export default function App() {
         <h1>{PAGE_TITLE}</h1>
         <p>{PAGE_SUMMARY}</p>
         <AccountBar email={meter.email} sync={meter.sync} onSignedIn={() => void meter.refresh()} />
+        {meter.authError ? <p className="banner">{meter.authError}</p> : null}
         <button type="button" className="btn" onClick={() => setSkillsOpen(true)}>
           Skills
         </button>
       </header>
+      {meter.authToast ? (
+        <div className="toast" role="status">
+          {meter.authToast}
+        </div>
+      ) : null}
 
       <PageSection
         heading="Top-down harness map"

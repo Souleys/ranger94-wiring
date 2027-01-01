@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { consumeAuthRedirect } from "./auth-redirect";
 import {
   loadLocalReadings,
   markReadingDeleted,
@@ -49,6 +50,8 @@ export function useReadings() {
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [syncing, setSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [authToast, setAuthToast] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const local = (await loadLocalReadings()).filter((row) => !row.deleted);
@@ -65,7 +68,16 @@ export function useReadings() {
   }, []);
 
   useEffect(() => {
-    void refresh();
+    let cancelled = false;
+    const handleRedirect = async () => {
+      const redirect = await consumeAuthRedirect();
+      if (cancelled) return;
+      if (redirect.error) setAuthError(redirect.error);
+      else setAuthError(null);
+      if (redirect.fromLink && redirect.signedIn) setAuthToast("Signed in.");
+      await refresh();
+    };
+    void handleRedirect();
     const { data } = supabase.auth.onAuthStateChange(() => {
       void refresh();
     });
@@ -74,14 +86,26 @@ export function useReadings() {
       void refresh();
     };
     const off = () => setOnline(false);
+    const onHash = () => {
+      void handleRedirect();
+    };
     window.addEventListener("online", on);
     window.addEventListener("offline", off);
+    window.addEventListener("hashchange", onHash);
     return () => {
+      cancelled = true;
       data.subscription.unsubscribe();
       window.removeEventListener("online", on);
       window.removeEventListener("offline", off);
+      window.removeEventListener("hashchange", onHash);
     };
   }, [refresh]);
+
+  useEffect(() => {
+    if (!authToast) return;
+    const timer = window.setTimeout(() => setAuthToast(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [authToast]);
 
   const save = useCallback(
     async (draft: ReadingDraft) => {
@@ -101,5 +125,5 @@ export function useReadings() {
 
   const sync = statusFor(online, Boolean(email), readings, syncError, syncing);
 
-  return { readings, email, accessToken, sync, save, remove, refresh };
+  return { readings, email, accessToken, sync, save, remove, refresh, authToast, authError };
 }

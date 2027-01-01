@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { friendlyAuthError } from "../lib/auth-redirect";
 import { supabase } from "../lib/supabase";
 import type { SyncStatus } from "../lib/readings";
 
@@ -12,43 +13,47 @@ export function AccountBar({ email, sync, onSignedIn }: Props) {
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("");
   const [code, setCode] = useState("");
-  const [sent, setSent] = useState(false);
+  const [showCode, setShowCode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  async function sendCode() {
+  async function sendLink() {
     const trimmed = address.trim();
     if (!trimmed) return;
     setBusy(true);
     setMessage(null);
     const { error } = await supabase.auth.signInWithOtp({
       email: trimmed,
-      options: { shouldCreateUser: true },
+      options: {
+        emailRedirectTo: `${window.location.origin}/`,
+        shouldCreateUser: true,
+      },
     });
     setBusy(false);
     if (error) {
-      setMessage(error.message);
+      setMessage(friendlyAuthError(error));
       return;
     }
-    setSent(true);
-    setMessage("Enter the code from your email.");
+    setMessage("Check your email and tap the sign-in link on this phone.");
   }
 
   async function verifyCode() {
+    const token = code.trim();
+    if (!token) return;
     setBusy(true);
     setMessage(null);
     const { error } = await supabase.auth.verifyOtp({
       email: address.trim(),
-      token: code.trim(),
+      token,
       type: "email",
     });
     setBusy(false);
     if (error) {
-      setMessage(error.message);
+      setMessage(friendlyAuthError(error));
       return;
     }
     setCode("");
-    setSent(false);
+    setShowCode(false);
     setOpen(false);
     onSignedIn();
   }
@@ -86,13 +91,20 @@ export function AccountBar({ email, sync, onSignedIn }: Props) {
                   placeholder="you@shop.com"
                 />
               </label>
-              <button type="button" className="btn primary" disabled={busy || !address.trim()} onClick={() => void sendCode()}>
-                Send code
+              <button type="button" className="btn primary" disabled={busy || !address.trim()} onClick={() => void sendLink()}>
+                Send sign-in link
               </button>
-              {sent ? (
+              <p className="muted">
+                If this app is installed on iPhone, the email link opens in Safari. Sign in from the browser app, or open
+                this app's URL in Safari. Readings still sync to the same account.
+              </p>
+              <button type="button" className="btn" onClick={() => setShowCode((value) => !value)}>
+                I have a code
+              </button>
+              {showCode ? (
                 <>
                   <label className="field">
-                    <span>Email code</span>
+                    <span>Email code (optional)</span>
                     <input
                       inputMode="numeric"
                       autoComplete="one-time-code"
@@ -101,7 +113,12 @@ export function AccountBar({ email, sync, onSignedIn }: Props) {
                       placeholder="6-digit code"
                     />
                   </label>
-                  <button type="button" className="btn primary" disabled={busy || code.trim().length < 6} onClick={() => void verifyCode()}>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={busy || !code.trim() || !address.trim()}
+                    onClick={() => void verifyCode()}
+                  >
                     Verify code
                   </button>
                 </>

@@ -36,7 +36,7 @@ function apiChat(): Plugin {
         req.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
         req.on("end", () => {
           void (async () => {
-            const { GET, POST } = await import("./api/chat.ts");
+            const { GET, POST } = await import("./server/chat.ts");
             const body = Buffer.concat(chunks);
             const request = new Request(`http://localhost${req.url}`, {
               method: req.method,
@@ -74,7 +74,16 @@ export default defineConfig({
     apiChat(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["icon-192.png", "icon-512.png", "apple-touch-icon.png", "figures/*.png"],
+      includeAssets: [
+        "favicon.ico",
+        "favicon-32.png",
+        "icon-192.png",
+        "icon-512.png",
+        "icon-maskable-512.png",
+        "icon-1024.png",
+        "apple-touch-icon.png",
+        "figures/*.png",
+      ],
       manifest: {
         name: "1994 Ford Ranger 4.0L wiring",
         short_name: "Ranger wiring",
@@ -84,11 +93,13 @@ export default defineConfig({
         display: "standalone",
         start_url: "/",
         icons: [
-          { src: "/icon-192.png", sizes: "192x192", type: "image/png" },
-          { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any maskable" },
+          { src: "/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          { src: "/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
       },
       workbox: {
+        cacheId: "ranger94-wiring-v2",
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//],
         globPatterns: ["**/*.{js,css,html,png,svg,webmanifest,ico}"],
