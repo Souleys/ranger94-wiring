@@ -1,4 +1,5 @@
 import { useChat } from "@ai-sdk/react";
+import type { UIMessage } from "ai";
 import { DefaultChatTransport } from "ai";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { HARNESS_RUNS, MAP_NODES } from "../data/wiring";
@@ -6,6 +7,7 @@ import type { MeterReading } from "../lib/readings";
 import { testPlanSchema, type TestPlan } from "../lib/test-steps";
 import type { ReadingPrefill } from "./ReadingForm";
 import { TestStepCards } from "./TestStepCards";
+import { clearChatHistory, loadChatHistory, saveChatHistory } from "../lib/garage-store";
 
 export type ChatContext = {
   accessToken: string | null;
@@ -152,7 +154,14 @@ export function ChatSheet({
     [],
   );
 
-  const { messages, sendMessage, status, error, clearError, stop } = useChat({ transport });
+  const { messages, sendMessage, status, error, clearError, stop, setMessages } = useChat({
+    transport,
+    messages: loadChatHistory() as UIMessage[],
+  });
+
+  useEffect(() => {
+    saveChatHistory(messages);
+  }, [messages]);
 
   useEffect(() => {
     const on = () => setOnline(true);
@@ -225,9 +234,21 @@ export function ChatSheet({
           <strong>Wiring assistant</strong>
           <div className="muted">Answers only from this app's verified data</div>
         </div>
-        <button type="button" className="btn quiet" onClick={onClose}>
-          Close
-        </button>
+        <div className="chip-row">
+          <button
+            type="button"
+            className="btn quiet"
+            onClick={() => {
+              setMessages([]);
+              clearChatHistory();
+            }}
+          >
+            Clear
+          </button>
+          <button type="button" className="btn quiet" onClick={onClose}>
+            Close
+          </button>
+        </div>
       </header>
 
       <div className="chat-log" ref={scrollerRef}>

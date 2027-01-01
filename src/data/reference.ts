@@ -48,7 +48,7 @@ export const HEADLAMP_SOLID_RED_NOTE = "Headlamp feeds on a 1994 Ranger are RED/
 
 export const SOLID_RED_ROWS: string[][] = [
             ["Circuit 361 — VPWR (most likely)", "From PCM power relay C171 across engine bay behind radiator: EDIS C176 pin 8 (LH upper radiator support), MAF C195, all 6 injectors, IAC C190, CANP purge C166 (lower LH front), A/C WOT relay, A4LD solenoids C158, PCM pins 37 & 57", "Ohms (~0 \u03a9) to EDIS C176 pin 8 or PCM pins 37/57. With battery in, reads ~12 V ONLY with key ON."],
-            ["Washer pump / wiper governor feed", "From cab fuse / multifunction switch to windshield washer pump (front fender/radiator area) and wiper interval governor (p. 12-26)", "Ohms (~0 \u03a9) to washer pump RED wire or wiper governor RED feed."],
+            ["Circuit 63 (R) — washer/wiper power, hot in ACC or RUN", "Cab fuse 2 (5A) to multifunction switch C270 pin 9, interval governor C294 pin 3, and through bulkhead C105 pin 6 to wiper motor C143. CHARM wiper diagram.", "Meter to C105 pin 6 or C270 pin 9. Hot in ACC or RUN."],
             ["Battery (+) / Starter relay B+", "Heavy RED from battery positive to starter relay and engine fuse box (p. 12-25)", "Ohms (~0 \u03a9) to starter relay battery-positive stud (always hot with battery connected)."],
             ["No continuity to any of the above", "Unused donor option circuit (e.g., fog lamps, accessory, or Canadian DRL branch)", "Cap and insulate each wire individually; leave disconnected."],
           ];
@@ -95,6 +95,8 @@ export const KOEO_PROCEDURE = "EEC-IV KOEO Self-Test (CHARM): Warm engine to ope
 
 export const RABS_PROCEDURE = "RABS II Flash Codes (CHARM): Key in RUN (engine off), disconnect the black 2-half RABS diagnostic connector (C140 on rear of under-hood fuse box or C212/C213 behind LH I/P), and momentarily ground ONLY the BLK/ORG wire for 1-2 sec (grounding the mating half blows a fuse). Count short flashes + final long flash (Code 16 = normal system operation).";
 
+export { KOER_PROCEDURE, CODE_CLEARING, WIGGLE_AND_OUTPUT } from "./overnight";
+
 export const DTC_ROWS: string[][] = [
             ["111", "System Pass (no faults detected)"],
             ["112 / 113 / 114", "IAT sensor below min V (254 F) / above max V (-40 F) / out of range"],
@@ -115,7 +117,11 @@ export const DTC_ROWS: string[][] = [
             ["536", "Brake On/Off (BOO) switch circuit failure or not pressed during KOER"],
             ["556", "Fuel pump relay primary circuit failure (check VPWR & C186)"],
             ["558", "EGR Vacuum Regulator (EVR) solenoid circuit failure"],
+            ["998", "Failure Mode Effects Management. KOER is invalid until KOEO faults are fixed. CHARM KOER notes."],
           ];
+
+export const DTC_LOOKUP_NOTES =
+  "KOER code 213: diagnose 213 first. Code 998: KOER is invalid until KOEO faults are fixed. Continuous code 15 is named on the CHARM pinpoint list for no-codes / continuous-code testing; the meaning of code 15 is not in the overnight research, so it is a gap. Other CHARM codes not listed here are also gaps.";
 
 export const TSB_ROWS: string[][] = [
             ["Recall 94V111000", "Front Fuel Line Cracking — inspect/replace front fuel lines"],

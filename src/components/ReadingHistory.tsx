@@ -1,5 +1,5 @@
 import { formatReadingValue, type MeterReading } from "../lib/readings";
-import { verifiedSpecFor } from "../lib/specs";
+import { verdictForReading } from "../lib/spec-verdict";
 
 type Props = {
   readings: MeterReading[];
@@ -15,7 +15,7 @@ export function ReadingHistory({ readings, onEdit, onDelete }: Props) {
   return (
     <div className="reading-list">
       {readings.map((reading) => {
-        const spec = verifiedSpecFor(reading);
+        const verdict = verdictForReading(reading);
         return (
           <article key={reading.client_id} className="reading-card">
             <div className="reading-card-head">
@@ -31,7 +31,7 @@ export function ReadingHistory({ readings, onEdit, onDelete }: Props) {
               {reading.probe_from || "Probe from not noted"} → {reading.probe_to || "Probe to not noted"}
             </p>
             {reading.note ? <p>{reading.note}</p> : null}
-            {spec ? <p className="spec-note">Verified spec: {spec}</p> : null}
+            {verdict ? <p className="spec-note">{verdict.verdict === "in" ? "In range" : verdict.verdict === "out" ? "Out of range" : "Spec"}: {verdict.spec}. {verdict.detail}</p> : null}
             {reading.pending ? <p className="muted">Saved on this phone, waiting to sync.</p> : null}
             <div className="chip-row">
               <button type="button" className="btn" onClick={() => onEdit(reading)}>

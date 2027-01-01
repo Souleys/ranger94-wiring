@@ -99,7 +99,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        cacheId: "ranger94-wiring-v2",
+        cacheId: "ranger94-wiring-v3",
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//],
         globPatterns: ["**/*.{js,css,html,png,svg,webmanifest,ico}"],

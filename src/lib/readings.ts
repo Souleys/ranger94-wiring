@@ -7,6 +7,7 @@ import {
   type TargetType,
 } from "./reading-types";
 import { supabase } from "./supabase";
+import { mergeAfterUpload } from "./sync-merge";
 
 export { KEY_STATES, MEASUREMENTS, TARGET_TYPES };
 export type { KeyState, Measurement, TargetType };
@@ -215,6 +216,9 @@ export async function syncReadings(): Promise<{ readings: MeterReading[]; error:
     if (pending.length > 0) {
       const { error } = await supabase.from("meter_readings").upsert(pending.map(toRemote), { onConflict: "client_id" });
       if (error) throw error;
+      for (const reading of pending) {
+        await putLocal({ ...reading, pending: false });
+      }
     }
 
     const { data, error } = await supabase
@@ -226,22 +230,19 @@ export async function syncReadings(): Promise<{ readings: MeterReading[]; error:
     if (error) throw error;
 
     const remote = (data ?? []).map((row) => fromRemote(row as Record<string, unknown>));
-    const remoteIds = new Set(remote.map((row) => row.client_id));
     const stillLocal = await loadLocalReadings();
+    const merged = mergeAfterUpload(stillLocal, remote);
+    const keep = new Set(merged.map((row) => row.client_id));
 
     for (const row of stillLocal) {
-      if (row.pending) continue;
-      if (!remoteIds.has(row.client_id)) await deleteLocal(row.client_id);
+      if (!keep.has(row.client_id)) await deleteLocal(row.client_id);
     }
-
-    for (const row of remote) {
-      const localRow = stillLocal.find((item) => item.client_id === row.client_id);
-      if (localRow?.pending && !localRow.deleted) continue;
+    for (const row of merged) {
       await putLocal(row);
     }
 
-    const merged = await loadLocalReadings();
-    return { readings: merged.filter((row) => !row.deleted), error: null };
+    const saved = await loadLocalReadings();
+    return { readings: saved.filter((row) => !row.deleted), error: null };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Sync failed.";
     const readings = (await loadLocalReadings()).filter((row) => !row.deleted);

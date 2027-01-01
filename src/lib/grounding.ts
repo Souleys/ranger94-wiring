@@ -17,6 +17,10 @@ import {
   HEADLAMP_SOLID_RED_NOTE,
   KNOWN_GAPS,
   KOEO_PROCEDURE,
+  KOER_PROCEDURE,
+  CODE_CLEARING,
+  WIGGLE_AND_OUTPUT,
+  DTC_LOOKUP_NOTES,
   PAGE_FOOTER,
   PAGE_SOURCES,
   RABS_PROCEDURE,
@@ -28,6 +32,22 @@ import {
   VACUUM_FIGURE_SOURCES,
   VACUUM_GAPS,
 } from "../data/reference";
+import {
+  ANECDOTAL_ROWS,
+  BODY_PINOUTS,
+  BULB_ROWS,
+  C105_PINS,
+  CAB_PINOUTS,
+  CHARGING_ROWS,
+  CONFLICT_ROWS,
+  DRIVELINE_ROWS,
+  GAP_ROWS,
+  OVERNIGHT_SOURCES,
+  RADIO_SECONDARY,
+  RELAY_ROWS,
+  TORQUE_ROWS,
+  WIRE_CANDIDATES,
+} from "../data/overnight";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash";
 
@@ -56,8 +76,26 @@ export function buildSystemPrompt(extraContext = ""): string {
     splices: SPLICE_ROWS,
     specifications: SPEC_ROWS,
     koeoProcedure: KOEO_PROCEDURE,
+    koerProcedure: KOER_PROCEDURE,
+    codeClearing: CODE_CLEARING,
+    wiggleAndOutput: WIGGLE_AND_OUTPUT,
     rabsProcedure: RABS_PROCEDURE,
     dtcs: DTC_ROWS,
+    dtcLookupNotes: DTC_LOOKUP_NOTES,
+    c105Pins: C105_PINS,
+    cabPinouts: CAB_PINOUTS,
+    bodyPinouts: BODY_PINOUTS,
+    driveline: DRIVELINE_ROWS,
+    torque: TORQUE_ROWS,
+    charging: CHARGING_ROWS,
+    bulbs: BULB_ROWS,
+    relays: RELAY_ROWS,
+    conflicts: CONFLICT_ROWS,
+    gaps: GAP_ROWS,
+    anecdotal: ANECDOTAL_ROWS,
+    radioSecondary: RADIO_SECONDARY,
+    wireCandidates: WIRE_CANDIDATES,
+    overnightSources: OVERNIGHT_SOURCES,
     recallsAndTsbs: TSB_ROWS,
     knownGaps: KNOWN_GAPS,
     sources: PAGE_SOURCES,
@@ -66,7 +104,7 @@ export function buildSystemPrompt(extraContext = ""): string {
 
   return `You are the service assistant for a US 1994 Ford Ranger 4.0L (EEC-IV) wiring app.
 
-Answer ONLY from the verified data embedded below when the question is about wire colors, pins, circuits, locations, fuses, grounds, splices, specifications, DTCs, RABS codes, recalls, TSBs, or vacuum routing.
+Answer ONLY from the verified data embedded below when the question is about wire colors, pins, circuits, locations, fuses, grounds, splices, specifications, DTCs, RABS codes, recalls, TSBs, vacuum routing, cab pinouts, A4LD, 4x4, torque, charging, bulbs, or relays. Label secondary and anecdotal sources as such. If a row is marked conflict or gap, say so.
 
 If a fact is not in this data, say exactly: not verified in this app's data
 Do not guess, infer, or fill gaps from general automotive knowledge.

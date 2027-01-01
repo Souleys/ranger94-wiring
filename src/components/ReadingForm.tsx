@@ -26,7 +26,7 @@ type Props = {
   prefill: ReadingPrefill;
   existing?: MeterReading | null;
   onCancel: () => void;
-  onSave: (draft: ReadingDraft) => Promise<void>;
+  onSave: (draft: ReadingDraft, photo?: File | null) => Promise<void>;
 };
 
 function localInputValue(iso?: string): string {
@@ -67,6 +67,23 @@ export function ReadingForm({ prefill, existing, onCancel, onSave }: Props) {
   const [when, setWhen] = useState(localInputValue(existing?.measured_at));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [photo, setPhoto] = useState<File | null>(null);
+  const speechOk = typeof window !== "undefined" && ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
+
+  function dictate() {
+    const Ctor = (window as Window & { SpeechRecognition?: new () => { start: () => void; onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null } ; webkitSpeechRecognition?: new () => { start: () => void; onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null } }).SpeechRecognition
+      || (window as Window & { webkitSpeechRecognition?: new () => { start: () => void; onresult: ((event: { results: { [index: number]: { [index: number]: { transcript: string } } } }) => void) | null } }).webkitSpeechRecognition;
+    if (!Ctor) {
+      setError("Speech recognition is not available in this browser.");
+      return;
+    }
+    const recognition = new Ctor();
+    recognition.onresult = (event) => {
+      const text = event.results[0]?.[0]?.transcript ?? "";
+      if (text) setNote((current) => (current ? `${current} ${text}` : text));
+    };
+    recognition.start();
+  }
 
   async function submit() {
     setBusy(true);
@@ -91,7 +108,7 @@ export function ReadingForm({ prefill, existing, onCancel, onSave }: Props) {
         probe_to: probeTo,
         note,
         measured_at: new Date(when).toISOString(),
-      });
+      }, photo);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save the reading.");
       setBusy(false);
@@ -172,6 +189,13 @@ export function ReadingForm({ prefill, existing, onCancel, onSave }: Props) {
         <label className="field">
           <span>Note</span>
           <textarea value={note} onChange={(event) => setNote(event.target.value)} rows={3} />
+        </label>
+        <button type="button" className="btn" onClick={dictate} disabled={!speechOk}>
+          {speechOk ? "Dictate note" : "Voice input not available"}
+        </button>
+        <label className="field">
+          <span>Photo</span>
+          <input type="file" accept="image/*" capture="environment" onChange={(event) => setPhoto(event.target.files?.[0] ?? null)} />
         </label>
         <label className="field">
           <span>Time</span>

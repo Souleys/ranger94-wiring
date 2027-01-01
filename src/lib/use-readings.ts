@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { consumeAuthRedirect } from "./auth-redirect";
+import { syncPhotos } from "./photos";
 import {
   loadLocalReadings,
   markReadingDeleted,
@@ -62,8 +63,9 @@ export function useReadings() {
     if (!data.session || !navigator.onLine) return;
     setSyncing(true);
     const result = await syncReadings();
+    const photoError = await syncPhotos();
     setReadings(result.readings);
-    setSyncError(result.error);
+    setSyncError(result.error || photoError);
     setSyncing(false);
   }, []);
 
@@ -109,8 +111,9 @@ export function useReadings() {
 
   const save = useCallback(
     async (draft: ReadingDraft) => {
-      await saveReadingLocal(draft);
+      const reading = await saveReadingLocal(draft);
       await refresh();
+      return reading;
     },
     [refresh],
   );

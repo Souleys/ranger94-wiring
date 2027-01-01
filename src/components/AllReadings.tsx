@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { MEASUREMENTS, TARGET_TYPES, formatReadingValue, readingToCsv, type MeterReading } from "../lib/readings";
-import { verifiedSpecFor } from "../lib/specs";
+import { verdictForReading } from "../lib/spec-verdict";
 
 type Props = {
   readings: MeterReading[];
@@ -73,7 +73,7 @@ export function AllReadings({ readings, onEdit, onDelete }: Props) {
       {filtered.length === 0 ? <p className="muted">No readings match these filters.</p> : null}
       <div className="reading-list">
         {filtered.map((reading) => {
-          const spec = verifiedSpecFor(reading);
+          const verdict = verdictForReading(reading);
           return (
             <article key={reading.client_id} className="reading-card">
               <div className="reading-card-head">
@@ -83,7 +83,7 @@ export function AllReadings({ readings, onEdit, onDelete }: Props) {
                 <span>{formatReadingValue(reading)}</span>
               </div>
               <p className="muted">{new Date(reading.measured_at).toLocaleString()}</p>
-              {spec ? <p className="spec-note">Verified spec: {spec}</p> : null}
+              {verdict ? <p className="spec-note">{verdict.verdict === "in" ? "In range" : verdict.verdict === "out" ? "Out of range" : "Spec"}: {verdict.spec}. {verdict.detail}</p> : null}
               <div className="chip-row">
                 <button type="button" className="btn" onClick={() => onEdit(reading)}>
                   Edit

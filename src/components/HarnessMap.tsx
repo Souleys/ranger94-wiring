@@ -42,17 +42,22 @@ export function HarnessMap({ selectedHarness, selectedNode, readingNodeIds, onSe
   const pan = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null);
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
-    (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.current.size === 1) {
+    if (pointers.current.size === 1 && scale > 1) {
       pan.current = { x: e.clientX, y: e.clientY, tx, ty };
+      (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
     }
     if (pointers.current.size === 2) {
       const pts = [...pointers.current.values()];
       const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
       pinch.current = { dist, scale };
       pan.current = null;
+      (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
     }
+  }
+
+  function zoomBy(delta: number) {
+    setScale((value) => Math.min(4, Math.max(1, Number((value + delta).toFixed(2)))));
   }
 
   function onPointerMove(e: PointerEvent<HTMLDivElement>) {
@@ -208,7 +213,13 @@ export function HarnessMap({ selectedHarness, selectedNode, readingNodeIds, onSe
         </div>
       </div>
       <div className="map-tools">
-        <span>Pinch to zoom, drag to pan</span>
+        <span>Pinch or use zoom buttons. At 1x, swipe to scroll the page.</span>
+        <button type="button" onClick={() => zoomBy(-0.5)}>
+          Zoom out
+        </button>
+        <button type="button" onClick={() => zoomBy(0.5)}>
+          Zoom in
+        </button>
         <button type="button" onClick={resetView}>
           Reset view
         </button>

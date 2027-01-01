@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AccountBar } from "./components/AccountBar";
 import { AllReadings } from "./components/AllReadings";
 import { ChatSheet } from "./components/ChatSheet";
@@ -7,6 +7,8 @@ import { HarnessMap } from "./components/HarnessMap";
 import { ReadingForm, type ReadingPrefill } from "./components/ReadingForm";
 import { ReadingHistory } from "./components/ReadingHistory";
 import { SkillsScreen } from "./components/SkillsScreen";
+import { FigureZoom } from "./components/FigureZoom";
+import { ToolsSheet } from "./components/ToolsSheet";
 import {
   CA_PCM_DIFF,
   CONNECTORS,
@@ -28,6 +30,10 @@ import {
   HEADLAMP_SOLID_RED_NOTE,
   KNOWN_GAPS,
   KOEO_PROCEDURE,
+  KOER_PROCEDURE,
+  CODE_CLEARING,
+  WIGGLE_AND_OUTPUT,
+  DTC_LOOKUP_NOTES,
   PAGE_FOOTER,
   PAGE_SOURCES,
   PAGE_SUMMARY,
@@ -44,6 +50,9 @@ import {
 import { nodeIdsWithReadings, readingsForTarget, type MeterReading } from "./lib/readings";
 import { useReadings } from "./lib/use-readings";
 import { loadLocalDisabledBuiltins } from "./lib/user-skills";
+import { searchApp } from "./lib/search";
+import { savePhotoLocal } from "./lib/photos";
+import { loadTheme, saveTheme } from "./lib/garage-store";
 
 const NV = "Not verified";
 
@@ -146,7 +155,7 @@ function FactoryFigure({
   onPick: (spot: Hotspot) => void;
 }) {
   return (
-    <div className="figure-scroll">
+    <FigureZoom>
       <div className="figure-stage">
         <img src={src} alt={alt} />
         {spots.map((spot) => (
@@ -161,7 +170,7 @@ function FactoryFigure({
           />
         ))}
       </div>
-    </div>
+    </FigureZoom>
   );
 }
 
@@ -178,6 +187,8 @@ export default function App() {
   const [vacNote, setVacNote] = useState("egr");
   const [chatOpen, setChatOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "night">(() => loadTheme());
   const [chatSeed, setChatSeed] = useState<string | null>(null);
   const [readingPrefill, setReadingPrefill] = useState<ReadingPrefill | null>(null);
   const [editingReading, setEditingReading] = useState<MeterReading | null>(null);
@@ -199,27 +210,12 @@ export default function App() {
     () => (selectedNode ? NODE_LINKS.filter((l) => l.from === selectedNode || l.to === selectedNode) : []),
     [selectedNode],
   );
-  const searchMatches = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    const rank = (n: (typeof MAP_NODES)[number]) => {
-      const short = n.short.toLowerCase();
-      const name = n.name.toLowerCase();
-      if (short === q || name === q) return 0;
-      if (short.startsWith(q) || name.startsWith(q)) return 1;
-      if (short.includes(q) || name.includes(q)) return 2;
-      return 3;
-    };
-    return MAP_NODES.filter(
-      (n) =>
-        n.name.toLowerCase().includes(q) ||
-        n.short.toLowerCase().includes(q) ||
-        n.location.toLowerCase().includes(q) ||
-        n.does.toLowerCase().includes(q),
-    )
-      .sort((a, b) => rank(a) - rank(b))
-      .slice(0, 8);
-  }, [searchQuery]);
+  const searchMatches = useMemo(() => searchApp(searchQuery), [searchQuery]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    saveTheme(theme);
+  }, [theme]);
   const pcmShownPins = useMemo(
     () => PCM_PINS.filter((p) => (pcmPinFilter === "used" ? !p.function.startsWith("Not used") : true)),
     [pcmPinFilter],
@@ -299,9 +295,17 @@ export default function App() {
         <p>{PAGE_SUMMARY}</p>
         <AccountBar email={meter.email} sync={meter.sync} onSignedIn={() => void meter.refresh()} />
         {meter.authError ? <p className="banner">{meter.authError}</p> : null}
-        <button type="button" className="btn" onClick={() => setSkillsOpen(true)}>
-          Skills
-        </button>
+        <div className="chip-row">
+          <button type="button" className="btn" onClick={() => setSkillsOpen(true)}>
+            Skills
+          </button>
+          <button type="button" className="btn" onClick={() => setToolsOpen(true)}>
+            Tools
+          </button>
+          <button type="button" className="btn" onClick={() => setTheme((value) => (value === "night" ? "dark" : "night"))}>
+            {theme === "night" ? "Day colors" : "Night red"}
+          </button>
+        </div>
       </header>
       {meter.authToast ? (
         <div className="toast" role="status">
@@ -319,7 +323,7 @@ export default function App() {
             <input
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search PCM, C176, MAF, G101, fuel pump, A4LD..."
+              placeholder="Search PCM, YEL, circuit 361, pin 6, DTC 213..."
             />
           </label>
           {selectedHarness !== null || selectedNode !== null ? (
@@ -332,8 +336,19 @@ export default function App() {
         {searchMatches.length > 0 ? (
           <div className="chip-row">
             {searchMatches.map((match) => (
-              <button key={match.id} type="button" className="chip" onClick={() => pickNode(match.id)}>
-                {match.name}
+              <button
+                key={`${match.kind}-${match.id}-${match.label}`}
+                type="button"
+                className="chip"
+                onClick={() => {
+                  if (match.kind === "dtc") {
+                    setToolsOpen(true);
+                    return;
+                  }
+                  if (MAP_NODES.some((node) => node.id === match.id)) pickNode(match.id);
+                }}
+              >
+                {match.label}
               </button>
             ))}
           </div>
@@ -914,7 +929,11 @@ export default function App() {
 
       <PageSection heading="EEC-IV self-test, 3-digit DTCs & RABS II flash codes (1994 CHARM)" defaultOpen={false}>
         <p>{KOEO_PROCEDURE}</p>
+        <p>{KOER_PROCEDURE}</p>
+        <p>{CODE_CLEARING}</p>
+        <p>{WIGGLE_AND_OUTPUT}</p>
         <p>{RABS_PROCEDURE}</p>
+        <p className="muted">{DTC_LOOKUP_NOTES}</p>
         <DataTable columns={["DTC", "Meaning (1994 Ranger 4.0L Operation CHARM)"]} rows={DTC_ROWS} />
       </PageSection>
 
@@ -924,7 +943,7 @@ export default function App() {
 
       <PageSection
         heading="Vacuum diagrams (1994 CHARM)"
-        caption="Factory vacuum figures for the 1994 Ranger 4.0L. Scroll sideways on a phone to read the small print."
+        caption="Factory vacuum figures for the 1994 Ranger 4.0L. Pinch to zoom."
         defaultOpen={false}
       >
         <div className="seg wrap">
@@ -947,9 +966,9 @@ export default function App() {
             </button>
           ))}
         </div>
-        <div className={vacView === "system" || vacView === "booster" ? "figure-scroll" : "figure-scroll wide"}>
+        <FigureZoom>
           <img src={vacSrc} alt={vacAlt} />
-        </div>
+        </FigureZoom>
         <p>{VACUUM_CAPTIONS[vacView]}</p>
         <div className="seg wrap">
           {VACUUM_NOTES.map((note) => (
@@ -1054,6 +1073,7 @@ export default function App() {
         onSeedConsumed={consumeChatSeed}
       />
       <SkillsScreen open={skillsOpen} signedIn={Boolean(meter.email)} onClose={() => setSkillsOpen(false)} />
+      <ToolsSheet open={toolsOpen} readings={meter.readings} onClose={() => setToolsOpen(false)} />
       {readingPrefill ? (
         <ReadingForm
           prefill={readingPrefill}
@@ -1062,8 +1082,11 @@ export default function App() {
             setReadingPrefill(null);
             setEditingReading(null);
           }}
-          onSave={async (draft) => {
-            await meter.save(draft);
+          onSave={async (draft, photo) => {
+            const reading = await meter.save(draft);
+            if (photo && reading) {
+              await savePhotoLocal({ readingId: reading.client_id, targetId: reading.target_id, blob: photo });
+            }
             setReadingPrefill(null);
             setEditingReading(null);
           }}
