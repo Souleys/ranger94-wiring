@@ -61,6 +61,7 @@ type ChatBody = {
   selected?: { nodeId?: string | null; connectorId?: string | null; harnessId?: string | null; pin?: string | null };
   readings?: ChatReading[];
   disabledBuiltins?: string[];
+  localSkills?: UserSkillRow[];
 };
 
 function json(body: unknown, status: number): Response {
@@ -143,10 +144,26 @@ async function loadUserSkills(token: string | undefined): Promise<UserSkillRow[]
   return (await response.json()) as UserSkillRow[];
 }
 
+function clientSkills(rows: UserSkillRow[] | undefined): UserSkillRow[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.slice(0, 20).flatMap((row) => {
+    if (!row || typeof row.slug !== "string" || typeof row.title !== "string" || typeof row.body !== "string") return [];
+    return [{
+      slug: row.slug.slice(0, 80),
+      title: row.title.slice(0, 120),
+      when_to_use: typeof row.when_to_use === "string" ? row.when_to_use.slice(0, 400) : "",
+      body: row.body.slice(0, 4000),
+      enabled: row.enabled !== false,
+      overrides_builtin: typeof row.overrides_builtin === "string" ? row.overrides_builtin.slice(0, 80) : null,
+    }];
+  });
+}
+
 async function skillsContext(body: ChatBody, messages: UIMessage[]): Promise<{ text: string; skills: ReturnType<typeof mergeSkills> }> {
-  const signedIn = Boolean(await verifiedUserId(body.accessToken));
-  const userSkills = signedIn ? await loadUserSkills(body.accessToken) : [];
-  const disabled = signedIn
+  const userId = await verifiedUserId(body.accessToken);
+  const owner = userId === "617aedd2-0350-4ac6-8891-2279ed131f49";
+  const userSkills = owner ? await loadUserSkills(body.accessToken) : clientSkills(body.localSkills);
+  const disabled = owner
     ? userSkills
         .filter((skill) => skill.overrides_builtin && !skill.enabled && skill.slug.startsWith("disabled:"))
         .map((skill) => skill.overrides_builtin)

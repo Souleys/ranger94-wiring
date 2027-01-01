@@ -6,6 +6,48 @@ export type StoredSkill = UserSkillRow & {
 };
 
 const DISABLED_KEY = "ranger-disabled-builtin-skills";
+const LOCAL_SKILLS_KEY = "ranger-local-skills";
+
+export function loadLocalSkills(): StoredSkill[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_SKILLS_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is StoredSkill => {
+      if (!item || typeof item !== "object") return false;
+      const row = item as StoredSkill;
+      return typeof row.id === "string" && typeof row.slug === "string" && typeof row.title === "string";
+    });
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalSkills(rows: StoredSkill[]) {
+  localStorage.setItem(LOCAL_SKILLS_KEY, JSON.stringify(rows));
+}
+
+export function saveLocalSkill(skill: {
+  id?: string;
+  slug: string;
+  title: string;
+  when_to_use: string;
+  body: string;
+  enabled: boolean;
+  overrides_builtin: string | null;
+}): void {
+  const rows = loadLocalSkills();
+  const id = skill.id ?? crypto.randomUUID();
+  const next: StoredSkill = { ...skill, id };
+  const index = rows.findIndex((row) => row.id === id);
+  if (index >= 0) rows[index] = next;
+  else rows.push(next);
+  saveLocalSkills(rows);
+}
+
+export function deleteLocalSkill(id: string): void {
+  saveLocalSkills(loadLocalSkills().filter((row) => row.id !== id));
+}
 
 export function loadLocalDisabledBuiltins(): string[] {
   try {

@@ -153,5 +153,5 @@ export function useReadings() {
 
   const sync = statusFor(online, Boolean(email), isOwnerUser(userId), readings, syncError, syncing);
 
-  return { readings, email, accessToken, sync, save, remove, refresh, authToast, authError };
+  return { readings, email, userId, accessToken, sync, save, remove, refresh, authToast, authError };
 }

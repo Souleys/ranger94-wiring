@@ -2866,10 +2866,25 @@ async function loadUserSkills(token) {
   if (!response.ok) return [];
   return await response.json();
 }
+function clientSkills(rows) {
+  if (!Array.isArray(rows)) return [];
+  return rows.slice(0, 20).flatMap((row) => {
+    if (!row || typeof row.slug !== "string" || typeof row.title !== "string" || typeof row.body !== "string") return [];
+    return [{
+      slug: row.slug.slice(0, 80),
+      title: row.title.slice(0, 120),
+      when_to_use: typeof row.when_to_use === "string" ? row.when_to_use.slice(0, 400) : "",
+      body: row.body.slice(0, 4e3),
+      enabled: row.enabled !== false,
+      overrides_builtin: typeof row.overrides_builtin === "string" ? row.overrides_builtin.slice(0, 80) : null
+    }];
+  });
+}
 async function skillsContext(body, messages) {
-  const signedIn = Boolean(await verifiedUserId(body.accessToken));
-  const userSkills = signedIn ? await loadUserSkills(body.accessToken) : [];
-  const disabled = signedIn ? userSkills.filter((skill) => skill.overrides_builtin && !skill.enabled && skill.slug.startsWith("disabled:")).map((skill) => skill.overrides_builtin).filter((slug) => Boolean(slug)) : body.disabledBuiltins ?? [];
+  const userId = await verifiedUserId(body.accessToken);
+  const owner = userId === "617aedd2-0350-4ac6-8891-2279ed131f49";
+  const userSkills = owner ? await loadUserSkills(body.accessToken) : clientSkills(body.localSkills);
+  const disabled = owner ? userSkills.filter((skill) => skill.overrides_builtin && !skill.enabled && skill.slug.startsWith("disabled:")).map((skill) => skill.overrides_builtin).filter((slug) => Boolean(slug)) : body.disabledBuiltins ?? [];
   const skills = mergeSkills(BUILTIN_SKILLS, userSkills, disabled);
   const selected = body.selected;
   const selectedText = [selected?.nodeId, selected?.connectorId, selected?.harnessId, selected?.pin].filter(Boolean).join(" ");

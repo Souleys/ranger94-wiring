@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
 import { BUILTIN_SKILLS } from "../lib/builtin-skills.generated";
 import {
+  deleteLocalSkill,
   deleteUserSkill,
   disabledSlugsFromRows,
   fetchUserSkills,
   loadLocalDisabledBuiltins,
+  loadLocalSkills,
   saveLocalDisabledBuiltins,
+  saveLocalSkill,
   saveUserSkill,
   type StoredSkill,
 } from "../lib/user-skills";
@@ -13,6 +16,7 @@ import {
 type Props = {
   open: boolean;
   signedIn: boolean;
+  syncSkills: boolean;
   onClose: () => void;
 };
 
@@ -35,7 +39,7 @@ const EMPTY: EditorState = {
   overrides_builtin: null,
 };
 
-export function SkillsScreen({ open, signedIn, onClose }: Props) {
+export function SkillsScreen({ open, signedIn, syncSkills, onClose }: Props) {
   const [userSkills, setUserSkills] = useState<StoredSkill[]>([]);
   const [disabled, setDisabled] = useState<string[]>(() => loadLocalDisabledBuiltins());
   const [viewSlug, setViewSlug] = useState<string | null>(null);
@@ -43,8 +47,8 @@ export function SkillsScreen({ open, signedIn, onClose }: Props) {
   const [message, setMessage] = useState<string | null>(null);
 
   async function reload() {
-    if (!signedIn) {
-      setUserSkills([]);
+    if (!syncSkills) {
+      setUserSkills(loadLocalSkills());
       setDisabled(loadLocalDisabledBuiltins());
       return;
     }
@@ -58,7 +62,7 @@ export function SkillsScreen({ open, signedIn, onClose }: Props) {
     void reload().catch((error: unknown) => {
       setMessage(error instanceof Error ? error.message : "Could not load skills.");
     });
-  }, [open, signedIn]);
+  }, [open, signedIn, syncSkills]);
 
   const visibleUserSkills = useMemo(
     () => userSkills.filter((skill) => !skill.slug.startsWith("disabled:")),
@@ -71,7 +75,7 @@ export function SkillsScreen({ open, signedIn, onClose }: Props) {
 
   async function toggleBuiltin(slug: string, enabled: boolean) {
     setMessage(null);
-    if (!signedIn) {
+    if (!syncSkills) {
       const next = enabled ? disabled.filter((item) => item !== slug) : [...new Set([...disabled, slug])];
       saveLocalDisabledBuiltins(next);
       setDisabled(next);
@@ -98,10 +102,11 @@ export function SkillsScreen({ open, signedIn, onClose }: Props) {
   }
 
   async function saveEditor() {
-    if (!editor || !signedIn) return;
+    if (!editor) return;
     setMessage(null);
     try {
-      await saveUserSkill(editor);
+      if (syncSkills) await saveUserSkill(editor);
+      else saveLocalSkill(editor);
       setEditor(null);
       await reload();
     } catch (error) {
@@ -167,13 +172,12 @@ export function SkillsScreen({ open, signedIn, onClose }: Props) {
               <button
                 type="button"
                 className="btn primary"
-                disabled={!signedIn}
                 onClick={() => setEditor({ ...EMPTY })}
               >
                 New skill
               </button>
             </div>
-            {!signedIn ? <p className="muted">Sign in to create, edit, or sync your own skills. Built-in skills can still be viewed, and disabled on this phone.</p> : null}
+            {!syncSkills ? <p className="muted">Custom skills stay on this device. They are included when you use the assistant with your own API key.</p> : null}
 
             <h2 className="subhead">Built-in</h2>
             {BUILTIN_SKILLS.map((skill) => {
@@ -192,7 +196,6 @@ export function SkillsScreen({ open, signedIn, onClose }: Props) {
                     <button
                       type="button"
                       className="btn"
-                      disabled={!signedIn}
                       onClick={() =>
                         setEditor({
                           slug: `${skill.slug}-copy`,
@@ -246,7 +249,7 @@ export function SkillsScreen({ open, signedIn, onClose }: Props) {
                     type="button"
                     className="btn"
                     onClick={() =>
-                      void saveUserSkill({ ...skill, enabled: !skill.enabled })
+                      void Promise.resolve(syncSkills ? saveUserSkill({ ...skill, enabled: !skill.enabled }) : saveLocalSkill({ ...skill, enabled: !skill.enabled }))
                         .then(() => reload())
                         .catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not update the skill."))
                     }
@@ -258,7 +261,7 @@ export function SkillsScreen({ open, signedIn, onClose }: Props) {
                     className="btn"
                     onClick={() => {
                       if (!window.confirm("Delete this skill?")) return;
-                      void deleteUserSkill(skill.id)
+                      void Promise.resolve(syncSkills ? deleteUserSkill(skill.id) : deleteLocalSkill(skill.id))
                         .then(() => reload())
                         .catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Could not delete the skill."));
                     }}

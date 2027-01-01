@@ -49,7 +49,8 @@ import {
 } from "./data/reference";
 import { nodeIdsWithReadings, readingsForTarget, type MeterReading } from "./lib/readings";
 import { useReadings } from "./lib/use-readings";
-import { loadLocalDisabledBuiltins } from "./lib/user-skills";
+import { isOwnerUser } from "./lib/owner";
+import { loadLocalDisabledBuiltins, loadLocalSkills } from "./lib/user-skills";
 import { searchApp } from "./lib/search";
 import { savePhotoLocal } from "./lib/photos";
 import { loadTheme, saveTheme } from "./lib/garage-store";
@@ -1071,6 +1072,7 @@ export default function App() {
             pin: selectedPin !== null ? String(selectedPin) : null,
           }),
           disabledBuiltins: loadLocalDisabledBuiltins(),
+          localSkills: isOwnerUser(meter.userId) ? [] : loadLocalSkills(),
         }}
         onClose={() => setChatOpen(false)}
         onPickNode={pickNode}
@@ -1083,7 +1085,7 @@ export default function App() {
         }}
         onSeedConsumed={consumeChatSeed}
       />
-      <SkillsScreen open={skillsOpen} signedIn={Boolean(meter.email)} onClose={() => setSkillsOpen(false)} />
+      <SkillsScreen open={skillsOpen} signedIn={Boolean(meter.email)} syncSkills={isOwnerUser(meter.userId)} onClose={() => setSkillsOpen(false)} />
       <ToolsSheet open={toolsOpen} readings={meter.readings} onClose={() => setToolsOpen(false)} />
       {readingPrefill ? (
         <ReadingForm

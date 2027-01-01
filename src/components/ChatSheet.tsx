@@ -21,6 +21,14 @@ export type ChatContext = {
   };
   readings: MeterReading[];
   disabledBuiltins: string[];
+  localSkills: {
+    slug: string;
+    title: string;
+    when_to_use: string;
+    body: string;
+    enabled: boolean;
+    overrides_builtin: string | null;
+  }[];
 };
 
 type Props = {
@@ -223,7 +231,8 @@ export function ChatSheet({
               accessToken: current.accessToken,
               selected: current.selected,
               readings: current.accessToken ? current.readings.slice(0, 20) : [],
-              disabledBuiltins: current.accessToken ? [] : current.disabledBuiltins,
+              disabledBuiltins: current.disabledBuiltins,
+              localSkills: current.localSkills,
             },
           };
         },
